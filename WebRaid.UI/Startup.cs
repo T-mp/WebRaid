@@ -1,3 +1,4 @@
+using System.IO;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,6 +27,18 @@ namespace WebRaid.UI
             services.AddWebRaidRaidNode(Configuration);
             services.AddWebRaidDateisystem();
             services.AddSingleton(Configuration.GetSection("WebDav").Get<WebDavOptionen>() ?? new WebDavOptionen());
+
+            services.AddSingleton(sp =>
+            {
+                var pruefung = Configuration.GetSection("Pruefung").Get<PruefOptionen>() ?? new PruefOptionen();
+                if (string.IsNullOrWhiteSpace(pruefung.ZustandsDatei))
+                {
+                    pruefung.ZustandsDatei = Path.Combine(sp.GetRequiredService<RaidKonfiguration>().DatenordnerPfad, "letzte-pruefung.txt");
+                }
+                return pruefung;
+            });
+            services.AddHostedService<Pruefdienst>();
+            services.AddHostedService<LaufwerkVerbinder>();
         }
 
         // ReSharper disable once UnusedMember.Global, This method gets called by the runtime. Use this method to configure the HTTP request pipeline.
