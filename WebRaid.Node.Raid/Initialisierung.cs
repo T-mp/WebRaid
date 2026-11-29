@@ -33,6 +33,12 @@ namespace WebRaid.Node.Raid
         public Dictionary<string, string> Ausfallgruppen { get; set; } = new Dictionary<string, string>();
 
         /// <summary>
+        /// So viele Tage bleiben überschriebene und gelöschte Versionen wiederherstellbar; 0 löscht sofort.
+        /// Kostet für jede geänderte Datei bis zu deren doppelten Platz.
+        /// </summary>
+        public double AufbewahrungTage { get; set; } = 7;
+
+        /// <summary>
         /// Ordner für Schlüsseldatei und Versionsregister; Umgebungsvariablen wie %LOCALAPPDATA% werden aufgelöst.
         /// Ohne Angabe: lokaler Anwendungsdatenordner des Benutzers / WebRaid / Name
         /// </summary>
@@ -134,6 +140,7 @@ namespace WebRaid.Node.Raid
                     ParitaetsBloecke = konfiguration.ParitaetsBloecke,
                     SegmentGroesse = konfiguration.SegmentGroesse,
                     Ausfallgruppen = konfiguration.Ausfallgruppen,
+                    Aufbewahrung = TimeSpan.FromDays(konfiguration.AufbewahrungTage),
                     Versionsregister = new DateiVersionsregister(konfiguration.RegisterPfad)
                 },
                 Schluesseldatei.Laden(pfad, konfiguration.SchutzErstellen()),

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace WebRaid.Node.Raid
@@ -26,6 +27,36 @@ namespace WebRaid.Node.Raid
         public byte[] Kennung { get; set; }
 
         public List<Segment> Segmente { get; set; } = new List<Segment>();
+
+        /// <summary>Wann diese Version geschrieben wurde</summary>
+        public DateTimeOffset Geschrieben { get; set; }
+
+        /// <summary>Bei aufbewahrten Versionen: wann sie ersetzt oder gelöscht wurde</summary>
+        public DateTimeOffset? Ersetzt { get; set; }
+
+        /// <summary>
+        /// Die Datei ist gelöscht; das Manifest bleibt nur, um <see cref="Altversionen"/> aufzubewahren.
+        /// Ohne eigenen Inhalt (keine Segmente, kein Schlüssel).
+        /// </summary>
+        public bool Geloescht { get; set; }
+
+        /// <summary>Frühere Versionen, die noch aufbewahrt werden (neueste zuerst), jeweils ohne eigene Altversionen</summary>
+        public List<Manifest> Altversionen { get; set; } = new List<Manifest>();
+
+        /// <summary>Diese Version ohne Altversionen, als Eintrag für <see cref="Altversionen"/></summary>
+        public Manifest AlsAltversion(DateTimeOffset ersetzt) => new Manifest
+        {
+            Format = Format,
+            Version = Version,
+            Laenge = Laenge,
+            DatenBloecke = DatenBloecke,
+            ParitaetsBloecke = ParitaetsBloecke,
+            Schluessel = Schluessel,
+            Kennung = Kennung,
+            Segmente = Segmente,
+            Geschrieben = Geschrieben,
+            Ersetzt = ersetzt
+        };
     }
 
     internal sealed class Segment
