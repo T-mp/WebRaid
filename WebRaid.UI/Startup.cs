@@ -1,13 +1,11 @@
-using System;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using NWebDav.Server;
-using NWebDav.Server.AspNetCore;
-using WebRaid.UI.Adapters;
 using WebRaid.Node.Lokal;
+using WebRaid.Node.Raid;
 using WebRaid.Node.WebDav;
+using WebRaid.VDS;
+using WebRaid.WebDavServer;
 
 namespace WebRaid.UI
 {
@@ -23,26 +21,19 @@ namespace WebRaid.UI
         // This method gets called by the runtime. Use this method to add services to the container.
         public void ConfigureServices(IServiceCollection services)
         {
-            services.AddSingleton<IRequestHandlerFactory, RequestHandlerFactory>();
-            services.AddSingleton<IWebDavDispatcher, WebDavDispatcher>();
-
             services.AddWebRaidLokalNodes(Configuration);
             services.AddWebRaidWebDavNodes(Configuration);
+            services.AddWebRaidRaidNode(Configuration);
+            services.AddWebRaidDateisystem();
+            services.AddSingleton(Configuration.GetSection("WebDav").Get<WebDavOptionen>() ?? new WebDavOptionen());
         }
 
         // ReSharper disable once UnusedMember.Global, This method gets called by the runtime. Use this method to configure the HTTP request pipeline.
-        public void Configure(IApplicationBuilder app, IWebDavDispatcher webDavDispatcher, ILoggerFactory loggerFactory)
+        public void Configure(IApplicationBuilder app)
         {
-            NWebDav.Server.Logging.LoggerFactory.Factory = new NWebDavLogging(loggerFactory);
-            app.Run(async context =>
-            {
-                // Create the proper HTTP context
-                var httpContext = new AspNetCoreContext(context);
-
-                // Dispatch request
-                await webDavDispatcher.DispatchRequestAsync(httpContext)
-                    .ConfigureAwait(false);
-            });
+            // Beim Start prüfen, ob Schlüssel und Knoten passen, statt erst beim ersten Zugriff
+            app.ApplicationServices.GetRequiredService<RaidDateisystem>();
+            app.UseWebRaidWebDav();
         }
     }
 }

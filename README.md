@@ -64,6 +64,22 @@ Der RAID-Knoten fasst die Knoten zusammen, verschlüsselt alles und verteilt es 
 - Ein falscher Schlüssel (z.B. der Code eines anderen RAIDs) wird anhand eines Prüfwerts auf den Knoten erkannt und abgewiesen.
 - `RaidNode.Pruefen(adresse)` prüft eine Datei samt aufbewahrter Versionen: fehlende oder beschädigte Blöcke werden neu berechnet und, wenn ein Knoten dauerhaft weg ist, auf einen anderen Knoten verlegt; abgelaufene Versionen werden entfernt.
 
+### Laufwerk verbinden (Windows)
+Der Dienst (`WebRaid.UI`) stellt das RAID per WebDAV unter `http://127.0.0.1:8765/` bereit, nur für den eigenen Rechner.
+
+1. Knoten und `RaidNode` wie oben in der `appsettings.json` eintragen.
+2. Einmalig den Schlüssel anlegen und den angezeigten Wiederherstellungscode ausdrucken:
+   `WebRaid.UI schluessel-anlegen` (auf einem neuen Rechner stattdessen `WebRaid.UI schluessel-wiederherstellen CODE`).
+3. Dienst starten: `WebRaid.UI`
+4. Laufwerk verbinden: `net use W: http://127.0.0.1:8765/` oder im Explorer „Netzlaufwerk verbinden“.
+
+Hinweise zum Windows-WebDAV-Client (Dienst „WebClient“):
+- Er lädt standardmäßig höchstens 50 MB je Datei. Für größere Dateien in der Registry unter
+  `HKLM\SYSTEM\CurrentControlSet\Services\WebClient\Parameters` den Wert `FileSizeLimitInBytes` auf `0xFFFFFFFF` (4 GB) setzen und den Dienst „WebClient“ neu starten.
+- Unter Linux geht es z.B. mit `davfs2` oder direkt im Dateimanager (`dav://127.0.0.1:8765/`).
+
+Lokal liegen nur verschlüsselte Segmente im Zwischenspeicher (`CacheMB`, Standard 1024) im Datenordner.
+
 ## Rechtliches
 Die Idee hinter RAID ist, glaube ich, eigentlich schon alt genug, dass sie als Gemeingut in der IT durch geht.
 

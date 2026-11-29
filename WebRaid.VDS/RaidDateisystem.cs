@@ -88,13 +88,13 @@ namespace WebRaid.VDS
         }
 
         /// <summary>
-        /// Liest die Datei <paramref name="pfad"/>
+        /// Öffnet die Datei <paramref name="pfad"/> zum Lesen; die Daten werden erst beim Lesen geholt, Springen ist möglich
         /// </summary>
         /// <exception cref="FileNotFoundException">Wenn es die Datei nicht gibt</exception>
         public async Task<Stream> Lesen(string pfad)
         {
             var id = await DateiId(pfad).ConfigureAwait(false);
-            return await raid.Get(DateiAdresse(id)).ConfigureAwait(false)
+            return await raid.Oeffnen(DateiAdresse(id)).ConfigureAwait(false)
                    ?? throw new IOException($"Der Inhalt von '{pfad}' fehlt im RAID");
         }
 
