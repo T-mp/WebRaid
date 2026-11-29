@@ -1,9 +1,12 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
 using System.Xml;
@@ -22,9 +25,30 @@ namespace WebRaid.WebDavServer
     {
         /// <summary>
         /// Nur Anfragen vom eigenen Rechner annehmen (Standard). Für den Zugriff aus dem Heimnetz, z.B. auf den Pi,
-        /// muss eine Anmeldung davor geschaltet sein.
+        /// <see langword="false"/> setzen; dann müssen sich andere Rechner mit einem der <see cref="Benutzer"/> anmelden.
         /// </summary>
         public bool NurLokal { get; set; } = true;
+
+        /// <summary>Wer sich aus dem Heimnetz anmelden darf (nur wenn <see cref="NurLokal"/> aus ist)</summary>
+        public List<WebDavBenutzer> Benutzer { get; set; } = new List<WebDavBenutzer>();
+
+        /// <summary>
+        /// Anmeldung aus dem Heimnetz auch ohne HTTPS annehmen. Das Passwort geht dann lesbar durchs Netz; nur für Tests.
+        /// Der Windows-WebDAV-Client schickt es ohnehin nur über HTTPS.
+        /// </summary>
+        public bool UnsicheresHttpErlauben { get; set; }
+    }
+
+    /// <summary>
+    /// Ein Zugang für den Zugriff aus dem Heimnetz
+    /// </summary>
+    public sealed class WebDavBenutzer
+    {
+        /// <summary>Anmeldename</summary>
+        public string Name { get; set; }
+
+        /// <summary>Hash des Passworts, erzeugt mit <see cref="Passwort.Hashen"/> (<c>WebRaid.UI passwort-hash</c>)</summary>
+        public string PasswortHash { get; set; }
     }
 
     /// <summary>
@@ -44,6 +68,7 @@ namespace WebRaid.WebDavServer
         private readonly RaidDateisystem fs;
         private readonly WebDavOptionen optionen;
         private readonly ILogger<WebDavMiddleware> logger;
+        private readonly ConcurrentDictionary<string, bool> angemeldet = new ConcurrentDictionary<string, bool>();
 
         /// <summary>
         /// Middleware über <paramref name="fs"/>; als Endpunkt gedacht, ruft also keine weitere Middleware auf
@@ -53,6 +78,18 @@ namespace WebRaid.WebDavServer
             this.fs = fs ?? throw new ArgumentNullException(nameof(fs));
             this.optionen = optionen ?? new WebDavOptionen();
             this.logger = logger ?? throw new ArgumentNullException(nameof(logger));
+
+            if (!this.optionen.NurLokal)
+            {
+                var benutzer = this.optionen.Benutzer ?? new List<WebDavBenutzer>();
+                if (benutzer.Count == 0 || benutzer.Any(b => string.IsNullOrWhiteSpace(b.Name) || string.IsNullOrWhiteSpace(b.PasswortHash)))
+                {
+                    throw new InvalidOperationException(
+                        "WebDav:NurLokal ist aus, aber unter WebDav:Benutzer fehlt ein Zugang (Name und PasswortHash, siehe 'WebRaid.UI passwort-hash')");
+                }
+                // Format früh prüfen statt beim ersten Anmeldeversuch
+                foreach (var b in benutzer) Passwort.Pruefen("-", b.PasswortHash);
+            }
         }
 
         /// <summary>Bearbeitet eine Anfrage</summary>
@@ -60,11 +97,7 @@ namespace WebRaid.WebDavServer
         {
             var anfrage = context.Request;
             var antwort = context.Response;
-            if (optionen.NurLokal && (!IstLokal(context) || !LokalerName(anfrage)))
-            {
-                antwort.StatusCode = StatusCodes.Status403Forbidden;
-                return;
-            }
+            if (!Zugelassen(context)) return;
 
             var pfad = Pfad(anfrage.Path);
             var methode = anfrage.Method;
@@ -400,6 +433,79 @@ namespace WebRaid.WebDavServer
         #endregion
 
         #region Hilfen
+
+        /// <summary>
+        /// Lässt Anfragen vom eigenen Rechner immer zu. Andere nur, wenn <see cref="WebDavOptionen.NurLokal"/> aus ist, sie
+        /// über HTTPS kommen und sich anmelden. Setzt bei Ablehnung den Status.
+        /// </summary>
+        private bool Zugelassen(HttpContext context)
+        {
+            var anfrage = context.Request;
+            if (IstLokal(context) && LokalerName(anfrage)) return true;
+            if (optionen.NurLokal || !GleicherUrsprung(anfrage))
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return false;
+            }
+            if (!anfrage.IsHttps && !optionen.UnsicheresHttpErlauben)
+            {
+                logger.LogWarning("Anfrage von {Absender} ohne HTTPS abgewiesen", context.Connection.RemoteIpAddress);
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return false;
+            }
+            if (Angemeldet(anfrage)) return true;
+
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            context.Response.Headers.WWWAuthenticate = "Basic realm=\"WebRaid\", charset=\"UTF-8\"";
+            return false;
+        }
+
+        private bool Angemeldet(HttpRequest anfrage)
+        {
+            if (!AuthenticationHeaderValue.TryParse(anfrage.Headers.Authorization.ToString(), out var kopf) ||
+                !string.Equals(kopf.Scheme, "Basic", StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty(kopf.Parameter))
+            {
+                return false;
+            }
+
+            string name, passwort;
+            try
+            {
+                var text = Encoding.UTF8.GetString(Convert.FromBase64String(kopf.Parameter));
+                var trenner = text.IndexOf(':');
+                if (trenner <= 0) return false;
+                name = text[..trenner];
+                passwort = text[(trenner + 1)..];
+            }
+            catch (FormatException)
+            {
+                return false;
+            }
+
+            // PBKDF2 ist absichtlich langsam; Windows schickt die Anmeldung mit jeder Anfrage, also Erfolge merken
+            var merker = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(name + "\0" + passwort)));
+            if (angemeldet.ContainsKey(merker)) return true;
+
+            var benutzer = optionen.Benutzer.FirstOrDefault(b => string.Equals(b.Name, name, StringComparison.Ordinal));
+            // Auch für unbekannte Namen rechnen, damit die Antwortzeit nicht verrät, welche Namen es gibt
+            var ok = Passwort.Pruefen(passwort, (benutzer ?? optionen.Benutzer[0]).PasswortHash) && benutzer != null;
+            if (!ok)
+            {
+                logger.LogWarning("Anmeldung als {Name} fehlgeschlagen", Bereinigt(name));
+                return false;
+            }
+            angemeldet[merker] = true;
+            return true;
+        }
+
+        /// <summary>Ein mitgeschickter <c>Origin</c> muss zum angefragten Host passen (Schutz gegen fremde Webseiten)</summary>
+        internal static bool GleicherUrsprung(HttpRequest anfrage)
+        {
+            var herkunft = anfrage.Headers.Origin.ToString();
+            if (string.IsNullOrEmpty(herkunft)) return true;
+            return Uri.TryCreate(herkunft, UriKind.Absolute, out var uri) &&
+                   string.Equals(uri.Authority, anfrage.Host.Value, StringComparison.OrdinalIgnoreCase);
+        }
 
         private static bool IstLokal(HttpContext context)
         {

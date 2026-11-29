@@ -80,6 +80,45 @@ Hinweise zum Windows-WebDAV-Client (Dienst „WebClient“):
 
 Lokal liegen nur verschlüsselte Segmente im Zwischenspeicher (`CacheMB`, Standard 1024) im Datenordner.
 
+### Dauerbetrieb
+- **Autostart (Windows):** `WebRaid.UI autostart-einrichten` startet WebRaid bei jeder Anmeldung unter dem eigenen Konto, ohne Fenster (es blitzt höchstens kurz auf); `autostart-entfernen` nimmt das zurück. Keine Administratorrechte nötig, die DPAPI-Schlüsseldatei öffnet sich ohne Eingabe. Warnungen und Fehler stehen dann in der Ereignisanzeige unter „Anwendung“.
+- **Als Windows-Dienst** (läuft auch ohne Anmeldung) geht es ebenfalls, z.B. `sc create WebRaid binPath= "C:\WebRaid\WebRaid.UI.exe" obj= .\thomas password= ...`. Der Dienst muss unter dem Konto laufen, mit dem die Schlüsseldatei angelegt wurde (DPAPI), und kann kein Laufwerk für die Anmeldesitzung verbinden.
+- **Laufwerk automatisch verbinden:** `"Laufwerk": { "Buchstabe": "W:" }` verbindet das Laufwerk nach jedem Start in der Anmeldesitzung. Läuft WebRaid als Windows-Dienst, geht das nicht; dann einmalig `net use W: http://127.0.0.1:8765/ /persistent:yes`.
+- **Prüflauf:** Im Hintergrund wird regelmäßig alles geprüft und repariert, auch abgelaufene Versionen und der Papierkorb werden aufgeräumt (`"Pruefung": { "IntervallTage": 7 }`, `0` schaltet ab). Ein Lauf liest alle Blöcke einmal, kostet also Übertragungsvolumen in Höhe des belegten Platzes. Der Zeitpunkt des letzten Laufs steht in `letzte-pruefung.txt` im Datenordner.
+- **Pi / Linux:** Läuft als systemd-Dienst (`Type=notify`), z.B.:
+
+  ```ini
+  [Service]
+  Type=notify
+  ExecStart=/opt/webraid/WebRaid.UI
+  User=webraid
+  LoadCredential=webraid:/etc/webraid/passphrase
+  Environment=RaidNode__PassphraseDatei=%%CREDENTIALS_DIRECTORY%%/webraid
+  ```
+
+### Zugriff aus dem Heimnetz (z.B. Pi)
+Standardmäßig nimmt WebRaid nur Anfragen vom eigenen Rechner an. Für andere Rechner:
+
+1. Passwort-Hash erzeugen: `WebRaid.UI passwort-hash` (fragt das Passwort zweimal ab).
+2. In der Konfiguration:
+   ```json
+   "WebDav": {
+     "NurLokal": false,
+     "Benutzer": [ { "Name": "thomas", "PasswortHash": "pbkdf2-sha256$600000$..." } ]
+   },
+   "Kestrel": {
+     "Endpoints": {
+       "Lokal": { "Url": "http://127.0.0.1:8765" },
+       "Heimnetz": { "Url": "https://0.0.0.0:8766", "Certificate": { "Path": "webraid.pfx", "Password": "..." } }
+     }
+   }
+   ```
+3. Verbinden mit `net use W: https://pi:8766/ /user:thomas`.
+
+- Aus dem Heimnetz geht es nur über HTTPS und mit Anmeldung. Ohne HTTPS würde das Passwort lesbar durchs Netz gehen; der Windows-Client schickt es dann ohnehin nicht.
+- Das Zertifikat muss auf den Clients als vertrauenswürdig eingetragen sein. Ein selbst ausgestelltes Zertifikat reicht, z.B. `openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj "/CN=pi" -addext "subjectAltName=DNS:pi" -keyout k.pem -out c.pem && openssl pkcs12 -export -inkey k.pem -in c.pem -out webraid.pfx`.
+- Anfragen von fremden Webseiten (`Origin` passt nicht zum Host) werden auch mit Anmeldung abgewiesen.
+
 ## Rechtliches
 Die Idee hinter RAID ist, glaube ich, eigentlich schon alt genug, dass sie als Gemeingut in der IT durch geht.
 
