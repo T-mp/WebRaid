@@ -160,6 +160,18 @@ namespace WebRaid.Node.Raid
         /// <inheritdoc />
         public string Name { get; }
 
+        /// <summary>Standard-k für neue Dateien</summary>
+        public int DatenBloecke => datenCode.DatenBloecke;
+
+        /// <summary>Standard-m für neue Dateien</summary>
+        public int ParitaetsBloecke => datenCode.ParitaetsBloecke;
+
+        /// <summary>Zahl der Ausfallgruppen; k + m darf sie nicht übersteigen</summary>
+        public int AnzahlAusfallgruppen => gruppen.Count;
+
+        /// <summary>So lange bleiben überschriebene und gelöschte Versionen erhalten</summary>
+        public TimeSpan Aufbewahrung => aufbewahrung;
+
         /// <inheritdoc />
         /// <exception cref="IOException">Wenn zu viele Blöcke fehlen oder beschädigt sind</exception>
         /// <exception cref="InvalidDataException">Wenn die Daten nicht entschlüsselt werden können (falscher Schlüssel oder Manipulation)</exception>
@@ -331,9 +343,16 @@ namespace WebRaid.Node.Raid
         }
 
         /// <inheritdoc />
-        public async Task<bool> Del(string adresse)
+        public Task<bool> Del(string adresse) => Del(adresse, true);
+
+        /// <summary>
+        /// Löscht eine Datei
+        /// </summary>
+        /// <param name="adresse">Adresse / Pfad im weiteren Sinn</param>
+        /// <param name="aufbewahren"><see langword="false"/>: endgültig, ohne die <see cref="Aufbewahrung"/> abzuwarten</param>
+        public async Task<bool> Del(string adresse, bool aufbewahren)
         {
-            logger.LogDebug($"Del({adresse})");
+            logger.LogDebug($"Del({adresse}, aufbewahren={aufbewahren})");
             Adresse.Pruefen(adresse);
 
             await schreibSperre.WaitAsync().ConfigureAwait(false);
@@ -349,7 +368,7 @@ namespace WebRaid.Node.Raid
 
                 await SperreSichern().ConfigureAwait(false);
                 var manifestAdresse = ManifestAdresse(adresse);
-                if (aufbewahrung > TimeSpan.Zero)
+                if (aufbewahren && aufbewahrung > TimeSpan.Zero)
                 {
                     // Grabstein: die Datei ist weg, ihre Versionen bleiben noch wiederherstellbar
                     var jetzt = zeit.GetUtcNow();
