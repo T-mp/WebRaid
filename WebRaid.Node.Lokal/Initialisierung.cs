@@ -12,7 +12,7 @@ namespace WebRaid.Node.Lokal
         public static IServiceCollection AddWebRaidLokalNodes(this IServiceCollection service,
             IConfiguration configuration)
         {
-            var lnc = configuration.GetSection("Node");
+            var lnc = configuration.GetSection("LokalNode");
 
             foreach (var pfad in lnc.GetSection("Pfade").GetChildren())
             {

@@ -38,6 +38,9 @@ namespace WebRaid.Node.Raid
         /// </summary>
         public double AufbewahrungTage { get; set; } = 7;
 
+        /// <summary>Größe des lokalen Zwischenspeichers in MiB (im Datenordner, nur verschlüsselte Segmente); 0 = keiner</summary>
+        public long CacheMB { get; set; } = 1024;
+
         /// <summary>
         /// Ordner für Schlüsseldatei und Versionsregister; Umgebungsvariablen wie %LOCALAPPDATA% werden aufgelöst.
         /// Ohne Angabe: lokaler Anwendungsdatenordner des Benutzers / WebRaid / Name
@@ -60,6 +63,9 @@ namespace WebRaid.Node.Raid
 
         /// <summary>Pfad der Schlüsseldatei</summary>
         public string SchluesselPfad => Path.Combine(DatenordnerPfad, "schluessel.json");
+
+        /// <summary>Ordner des Zwischenspeichers</summary>
+        public string CachePfad => Path.Combine(DatenordnerPfad, "cache");
 
         /// <summary>Pfad des Versionsregisters</summary>
         public string RegisterPfad => Path.Combine(DatenordnerPfad, "versionen.json");
@@ -107,7 +113,8 @@ namespace WebRaid.Node.Raid
         {
             var konfiguration = configuration.GetSection("RaidNode").Get<RaidKonfiguration>() ?? new RaidKonfiguration();
             service.AddSingleton(konfiguration);
-            service.AddSingleton(s => Erstellen(konfiguration, s.GetServices<IRawNode>(), s.GetRequiredService<ILogger<RaidNode>>()));
+            service.AddSingleton(s => Erstellen(konfiguration, s.GetServices<IRawNode>(), s.GetRequiredService<ILogger<RaidNode>>(),
+                konfiguration.CacheMB > 0 ? new DateiSegmentCache(konfiguration.CachePfad, konfiguration.CacheMB * 1024 * 1024, s.GetRequiredService<ILogger<DateiSegmentCache>>()) : null));
             service.AddSingleton<INode>(s => s.GetRequiredService<RaidNode>());
             return service;
         }
@@ -116,7 +123,7 @@ namespace WebRaid.Node.Raid
         /// Erstellt den <see cref="RaidNode"/> laut <paramref name="konfiguration"/>
         /// </summary>
         /// <exception cref="FileNotFoundException">Wenn die Schlüsseldatei fehlt</exception>
-        public static RaidNode Erstellen(RaidKonfiguration konfiguration, IEnumerable<IRawNode> alleKnoten, ILogger<RaidNode> logger)
+        public static RaidNode Erstellen(RaidKonfiguration konfiguration, IEnumerable<IRawNode> alleKnoten, ILogger<RaidNode> logger, ISegmentCache cache = null)
         {
             var alle = alleKnoten.ToList();
             var knoten = alle;
@@ -141,6 +148,7 @@ namespace WebRaid.Node.Raid
                     SegmentGroesse = konfiguration.SegmentGroesse,
                     Ausfallgruppen = konfiguration.Ausfallgruppen,
                     Aufbewahrung = TimeSpan.FromDays(konfiguration.AufbewahrungTage),
+                    SegmentCache = cache,
                     Versionsregister = new DateiVersionsregister(konfiguration.RegisterPfad)
                 },
                 Schluesseldatei.Laden(pfad, konfiguration.SchutzErstellen()),

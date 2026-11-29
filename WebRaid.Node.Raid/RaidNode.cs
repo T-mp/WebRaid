@@ -54,6 +54,9 @@ namespace WebRaid.Node.Raid
         /// Kostet entsprechend Speicher; <see cref="TimeSpan.Zero"/> löscht sofort.
         /// </summary>
         public TimeSpan Aufbewahrung { get; set; } = TimeSpan.Zero;
+
+        /// <summary>Lokaler Zwischenspeicher für Segmente; ohne Angabe keiner</summary>
+        public ISegmentCache SegmentCache { get; set; }
     }
 
     /// <summary>
@@ -94,6 +97,7 @@ namespace WebRaid.Node.Raid
         private readonly TimeProvider zeit;
         private readonly TimeSpan aufbewahrung;
         private readonly Dictionary<string, int> gruppeVon;
+        private readonly ISegmentCache cache;
         private readonly SemaphoreSlim schreibSperre = new SemaphoreSlim(1, 1);
         private DateTimeOffset sperreErneuernAb = DateTimeOffset.MinValue;
         private readonly ILogger<RaidNode> logger;
@@ -132,6 +136,7 @@ namespace WebRaid.Node.Raid
             zeit = optionen.Zeit ?? TimeProvider.System;
             if (optionen.Aufbewahrung < TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(optionen), "Aufbewahrung darf nicht negativ sein");
             aufbewahrung = optionen.Aufbewahrung;
+            cache = optionen.SegmentCache ?? KeinSegmentCache.Instanz;
             gruppeVon = gruppen.SelectMany((g, i) => g.Select(k => (k.Name, i))).ToDictionary(e => e.Name, e => e.i);
 
             datenCode = new ReedSolomon(optionen.DatenBloecke, optionen.ParitaetsBloecke);
@@ -194,27 +199,66 @@ namespace WebRaid.Node.Raid
         {
             var code = CodeFuer(manifest);
             var ausgabe = new MemoryStream();
-            using (var aead = new ChaCha20Poly1305(manifest.Schluessel))
+            for (var s = 0; s < manifest.Segmente.Count; s++)
             {
-                for (var s = 0; s < manifest.Segmente.Count; s++)
-                {
-                    var chiffrat = await SegmentLesen(manifest, code, s).ConfigureAwait(false);
-                    var klartext = new byte[chiffrat.Length - TagLaenge];
-                    try
-                    {
-                        aead.Decrypt(SegmentNonce(s), chiffrat.AsSpan(0, klartext.Length), chiffrat.AsSpan(klartext.Length), klartext, SegmentDaten(manifest.Kennung, s));
-                    }
-                    catch (CryptographicException e)
-                    {
-                        throw new InvalidDataException($"'{adresse}': Segment {s} lässt sich nicht entschlüsseln", e);
-                    }
-                    ausgabe.Write(klartext);
-                }
+                ausgabe.Write(await SegmentKlartext(adresse, manifest, code, s).ConfigureAwait(false));
             }
-
             ausgabe.Position = 0;
             return ausgabe;
         }
+
+        /// <summary>
+        /// Öffnet eine Datei zum Lesen, ohne sie ganz zu laden: Segmente werden erst beim Lesen geholt (und zwischengespeichert),
+        /// beliebige Positionen lassen sich anspringen. Gut für große Dateien und Bereichsanfragen.
+        /// </summary>
+        /// <returns>Einen lesbaren, durchsuchbaren Stream, oder <see langword="null"/>, wenn nicht vorhanden</returns>
+        /// <exception cref="IOException">Beim Lesen, wenn zu viele Blöcke eines Segments fehlen</exception>
+        /// <exception cref="InvalidDataException">Beim Lesen, wenn ein Segment nicht entschlüsselt werden kann</exception>
+        public async Task<Stream> Oeffnen(string adresse)
+        {
+            logger.LogDebug($"Oeffnen({adresse})");
+            Adresse.Pruefen(adresse);
+            await SchluesselPruefen(false).ConfigureAwait(false);
+            var manifest = await ManifestLaden(adresse).ConfigureAwait(false);
+            return manifest == null ? null : new SegmentLeseStream(manifest.Laenge, manifest.Segmente.Select(seg => seg.Laenge - TagLaenge).ToArray(),
+                s => SegmentKlartext(adresse, manifest, CodeFuer(manifest), s));
+        }
+
+        private async Task<byte[]> SegmentKlartext(string adresse, Manifest manifest, ReedSolomon code, int s)
+        {
+            var schluessel = CacheSchluessel(manifest.Kennung, s);
+            var chiffrat = cache.Lesen(schluessel);
+            if (chiffrat != null && chiffrat.Length != manifest.Segmente[s].Laenge)
+            {
+                cache.Vergessen(schluessel);
+                chiffrat = null;
+            }
+            var ausCache = chiffrat != null;
+            if (!ausCache) chiffrat = await SegmentLesen(manifest, code, s).ConfigureAwait(false);
+
+            var klartext = new byte[chiffrat.Length - TagLaenge];
+            try
+            {
+                using var aead = new ChaCha20Poly1305(manifest.Schluessel);
+                aead.Decrypt(SegmentNonce(s), chiffrat.AsSpan(0, klartext.Length), chiffrat.AsSpan(klartext.Length), klartext, SegmentDaten(manifest.Kennung, s));
+            }
+            catch (Exception e) when (e is CryptographicException || e is ArgumentException)
+            {
+                if (ausCache)
+                {
+                    // Beschädigter Cache-Eintrag: vergessen und von den Knoten holen
+                    logger.LogWarning($"'{adresse}': Segment {s} im Cache beschädigt");
+                    cache.Vergessen(schluessel);
+                    return await SegmentKlartext(adresse, manifest, code, s).ConfigureAwait(false);
+                }
+                throw new InvalidDataException($"'{adresse}': Segment {s} lässt sich nicht entschlüsseln", e);
+            }
+
+            if (!ausCache) cache.Merken(schluessel, chiffrat);
+            return klartext;
+        }
+
+        private static string CacheSchluessel(byte[] kennung, int segment) => $"{Convert.ToHexStringLower(kennung)}-{segment}";
 
         /// <inheritdoc />
         /// <returns>
@@ -296,6 +340,7 @@ namespace WebRaid.Node.Raid
                     aead.Encrypt(SegmentNonce(s), puffer.AsSpan(0, gelesen), chiffrat.AsSpan(0, gelesen), chiffrat.AsSpan(gelesen), SegmentDaten(manifest.Kennung, s));
 
                     var segment = await SegmentSchreiben(manifest.Kennung, s, chiffrat, code).ConfigureAwait(false);
+                    cache.Merken(CacheSchluessel(manifest.Kennung, s), chiffrat);
                     manifest.Segmente.Add(segment);
                     manifest.Laenge += gelesen;
 

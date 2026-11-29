@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using WebRaid.Abstraction.Speicher;
 
@@ -26,8 +27,12 @@ namespace WebRaid.Node.Raid.Tests
 
         public string Name { get; }
 
+        /// <summary>Anzahl der Lesezugriffe</summary>
+        public int Lesezugriffe;
+
         public Task<Stream> Get(string adresse)
         {
+            Interlocked.Increment(ref Lesezugriffe);
             Pruefen();
             if (!Inhalt.TryGetValue(adresse, out var daten)) return Task.FromResult<Stream>(null);
             if (Verfaelscht)
