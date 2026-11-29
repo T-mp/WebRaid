@@ -65,7 +65,7 @@ Der RAID-Knoten fasst die Knoten zusammen, verschlüsselt alles und verteilt es 
 - `RaidNode.Pruefen(adresse)` prüft eine Datei samt aufbewahrter Versionen: fehlende oder beschädigte Blöcke werden neu berechnet und, wenn ein Knoten dauerhaft weg ist, auf einen anderen Knoten verlegt; abgelaufene Versionen werden entfernt.
 
 ### Laufwerk verbinden (Windows)
-Der Dienst (`WebRaid.UI`) stellt das RAID per WebDAV unter `http://127.0.0.1:8765/` bereit, nur für den eigenen Rechner.
+Der Dienst (`WebRaid.UI`) stellt das RAID per WebDAV unter `http://127.0.0.1:8765/` bereit, nur für den eigenen Rechner. Angenommen werden nur Anfragen an `localhost`, `127.0.0.1` oder `[::1]`; damit kann eine fremde Webseite im Browser nicht über einen umgebogenen DNS-Namen (DNS-Rebinding) auf die Dateien zugreifen.
 
 1. Knoten und `RaidNode` wie oben in der `appsettings.json` eintragen.
 2. Einmalig den Schlüssel anlegen und den angezeigten Wiederherstellungscode ausdrucken:

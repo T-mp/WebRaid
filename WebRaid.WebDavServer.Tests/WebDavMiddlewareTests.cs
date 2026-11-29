@@ -292,6 +292,49 @@ namespace WebRaid.WebDavServer.Tests
             (await client.GetAsync("/")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         }
 
+        [TestCase("attacker.example:8765")]
+        [TestCase("192.168.1.5:8765")]
+        public async Task FremderHostname_Abgewiesen(string host)
+        {
+            // DNS-Rebinding: die Verbindung kommt von 127.0.0.1, der Browser schickt aber den Namen der fremden Seite
+            var antwort = await Senden("PROPFIND", "/", null, ("Host", host), ("Depth", "1"));
+
+            antwort.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+
+        [TestCase("localhost")]
+        [TestCase("localhost:8765")]
+        [TestCase("127.0.0.1:8765")]
+        [TestCase("[::1]:8765")]
+        public async Task LokalerHostname_Angenommen(string host)
+        {
+            var antwort = await Senden("OPTIONS", "/", null, ("Host", host));
+
+            antwort.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        [Test]
+        public async Task FremderOrigin_Abgewiesen()
+        {
+            var antwort = await Senden("GET", "/", null, ("Origin", "http://attacker.example"));
+
+            antwort.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+
+        [Test]
+        public async Task LokalerOrigin_Angenommen()
+        {
+            var antwort = await Senden("OPTIONS", "/", null, ("Origin", "http://127.0.0.1:8765"));
+
+            antwort.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        [Test]
+        public void Bereinigt_EntferntZeilenumbrueche()
+        {
+            WebDavMiddleware.Bereinigt("/a\r\nGefälscht").Should().Be("/a__Gefälscht");
+        }
+
         [Test]
         public async Task GrosseDatei_HinUndZurueck()
         {

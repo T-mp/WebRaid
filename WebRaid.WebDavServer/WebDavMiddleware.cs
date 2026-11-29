@@ -60,14 +60,15 @@ namespace WebRaid.WebDavServer
         {
             var anfrage = context.Request;
             var antwort = context.Response;
-            if (optionen.NurLokal && !IstLokal(context))
+            if (optionen.NurLokal && (!IstLokal(context) || !LokalerName(anfrage)))
             {
                 antwort.StatusCode = StatusCodes.Status403Forbidden;
                 return;
             }
 
             var pfad = Pfad(anfrage.Path);
-            logger.LogDebug($"{anfrage.Method} {pfad}");
+            var methode = anfrage.Method;
+            logger.LogDebug("{Methode} {Pfad}", Bereinigt(methode), Bereinigt(pfad));
             try
             {
                 switch (anfrage.Method.ToUpperInvariant())
@@ -97,12 +98,12 @@ namespace WebRaid.WebDavServer
             }
             catch (ArgumentException e)
             {
-                logger.LogInformation(e, $"{anfrage.Method} {pfad} abgelehnt");
+                logger.LogInformation(e, "{Methode} {Pfad} abgelehnt", Bereinigt(methode), Bereinigt(pfad));
                 antwort.StatusCode = StatusCodes.Status400BadRequest;
             }
             catch (IOException e) when (!antwort.HasStarted)
             {
-                logger.LogWarning(e, $"{anfrage.Method} {pfad} fehlgeschlagen");
+                logger.LogWarning(e, "{Methode} {Pfad} fehlgeschlagen", Bereinigt(methode), Bereinigt(pfad));
                 antwort.StatusCode = StatusCodes.Status409Conflict;
             }
         }
@@ -405,6 +406,30 @@ namespace WebRaid.WebDavServer
             var ip = context.Connection.RemoteIpAddress;
             return ip == null || IPAddress.IsLoopback(ip);
         }
+
+        /// <summary>
+        /// Schutz gegen DNS-Rebinding: eine fremde Webseite kann ihren Namen auf 127.0.0.1 zeigen lassen und wäre dann
+        /// für den Browser „gleicher Ursprung“. Die Anfrage kommt zwar vom eigenen Rechner, trägt aber ihren Namen im
+        /// <c>Host</c>-Kopf. Angenommen werden daher nur Anfragen an localhost/127.x/[::1] und, falls der Browser einen
+        /// <c>Origin</c>-Kopf mitschickt, nur von solchen Seiten.
+        /// </summary>
+        internal static bool LokalerName(HttpRequest anfrage)
+        {
+            if (!anfrage.Host.HasValue || !IstLoopbackName(anfrage.Host.Host)) return false;
+            var herkunft = anfrage.Headers.Origin.ToString();
+            if (string.IsNullOrEmpty(herkunft)) return true;
+            return Uri.TryCreate(herkunft, UriKind.Absolute, out var uri) && IstLoopbackName(uri.Host);
+        }
+
+        private static bool IstLoopbackName(string name)
+        {
+            if (string.Equals(name, "localhost", StringComparison.OrdinalIgnoreCase)) return true;
+            return IPAddress.TryParse(name.Trim('[', ']'), out var ip) && IPAddress.IsLoopback(ip);
+        }
+
+        /// <summary>Für das Protokoll: Steuerzeichen (z.B. Zeilenumbrüche) aus Werten des Absenders entfernen</summary>
+        internal static string Bereinigt(string wert) =>
+            wert == null ? null : new string(wert.Select(z => char.IsControl(z) ? '_' : z).ToArray());
 
         private static string Pfad(PathString pfad) => string.IsNullOrEmpty(pfad.Value) ? "/" : pfad.Value;
 
