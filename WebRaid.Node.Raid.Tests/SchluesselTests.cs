@@ -348,7 +348,8 @@ namespace WebRaid.Node.Raid.Tests
                 ["RaidNode:Schutz"] = "passphrase",
                 ["RaidNode:PassphraseDatei"] = Path.Combine(ordner, "passphrase"),
                 ["RaidNode:Ausfallgruppen:K1"] = "UnitedInternet",
-                ["RaidNode:Ausfallgruppen:K2"] = "UnitedInternet"
+                ["RaidNode:Ausfallgruppen:K2"] = "UnitedInternet",
+                ["RaidNode:AufbewahrungTage"] = "14"
             }).Build();
             var dienste = new ServiceCollection();
             dienste.AddLogging();
@@ -361,6 +362,7 @@ namespace WebRaid.Node.Raid.Tests
             node.Should().BeOfType<RaidNode>().Which.Name.Should().Be("Familie");
             (await node.Write("datei", GenerateStreamFromString("x"))).Should().BeTrue();
             anbieter.GetRequiredService<RaidKonfiguration>().Ausfallgruppen.Should().HaveCount(2);
+            anbieter.GetRequiredService<RaidKonfiguration>().AufbewahrungTage.Should().Be(14);
         }
 
         #endregion

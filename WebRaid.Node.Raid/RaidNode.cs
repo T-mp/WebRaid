@@ -48,6 +48,12 @@ namespace WebRaid.Node.Raid
 
         /// <summary>Uhr, austauschbar für Tests</summary>
         public TimeProvider Zeit { get; set; } = TimeProvider.System;
+
+        /// <summary>
+        /// So lange bleiben überschriebene und gelöschte Versionen erhalten (Schutz vor Versehen und Verschlüsselungstrojanern).
+        /// Kostet entsprechend Speicher; <see cref="TimeSpan.Zero"/> löscht sofort.
+        /// </summary>
+        public TimeSpan Aufbewahrung { get; set; } = TimeSpan.Zero;
     }
 
     /// <summary>
@@ -86,6 +92,8 @@ namespace WebRaid.Node.Raid
         private readonly string instanz;
         private readonly TimeSpan sperrDauer;
         private readonly TimeProvider zeit;
+        private readonly TimeSpan aufbewahrung;
+        private readonly Dictionary<string, int> gruppeVon;
         private readonly SemaphoreSlim schreibSperre = new SemaphoreSlim(1, 1);
         private DateTimeOffset sperreErneuernAb = DateTimeOffset.MinValue;
         private readonly ILogger<RaidNode> logger;
@@ -122,6 +130,9 @@ namespace WebRaid.Node.Raid
             instanz = optionen.Instanz ?? throw new ArgumentNullException(nameof(optionen), "Instanz fehlt");
             sperrDauer = optionen.SperrDauer;
             zeit = optionen.Zeit ?? TimeProvider.System;
+            if (optionen.Aufbewahrung < TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(optionen), "Aufbewahrung darf nicht negativ sein");
+            aufbewahrung = optionen.Aufbewahrung;
+            gruppeVon = gruppen.SelectMany((g, i) => g.Select(k => (k.Name, i))).ToDictionary(e => e.Name, e => e.i);
 
             datenCode = new ReedSolomon(optionen.DatenBloecke, optionen.ParitaetsBloecke);
             var metaDaten = Math.Min(2, this.knoten.Count);
@@ -164,11 +175,12 @@ namespace WebRaid.Node.Raid
                 logger.LogWarning($"'{adresse}' nicht gefunden!");
                 return null;
             }
+            return await Entschluesseln(adresse, manifest).ConfigureAwait(false);
+        }
 
-            var code = manifest.DatenBloecke == datenCode.DatenBloecke && manifest.ParitaetsBloecke == datenCode.ParitaetsBloecke
-                ? datenCode
-                : new ReedSolomon(manifest.DatenBloecke, manifest.ParitaetsBloecke);
-
+        private async Task<Stream> Entschluesseln(string adresse, Manifest manifest)
+        {
+            var code = CodeFuer(manifest);
             var ausgabe = new MemoryStream();
             using (var aead = new ChaCha20Poly1305(manifest.Schluessel))
             {
@@ -237,7 +249,8 @@ namespace WebRaid.Node.Raid
             Manifest alt;
             try
             {
-                alt = await ManifestLaden(adresse).ConfigureAwait(false);
+                // Auch ein Grabstein: seine aufbewahrten Versionen gehen in die neue Version über
+                alt = (await ManifestLadenMitGrabstein(adresse).ConfigureAwait(false)).Manifest;
             }
             catch (Exception e) when (e is InvalidDataException || e is IOException)
             {
@@ -245,15 +258,21 @@ namespace WebRaid.Node.Raid
                 alt = null;
             }
 
-            var bekannt = register.Lesen(ManifestAdresse(adresse));
+            var jetzt = zeit.GetUtcNow();
             var manifest = new Manifest
             {
-                Version = Math.Max(alt?.Version ?? 0, bekannt?.Version ?? 0) + 1,
+                Version = NaechsteVersion(adresse, alt),
                 DatenBloecke = code.DatenBloecke,
                 ParitaetsBloecke = code.ParitaetsBloecke,
                 Schluessel = RandomNumberGenerator.GetBytes(32),
-                Kennung = RandomNumberGenerator.GetBytes(16)
+                Kennung = RandomNumberGenerator.GetBytes(16),
+                Geschrieben = jetzt
             };
+            if (alt != null && aufbewahrung > TimeSpan.Zero)
+            {
+                if (!alt.Geloescht) manifest.Altversionen.Add(alt.AlsAltversion(jetzt));
+                manifest.Altversionen.AddRange(alt.Altversionen.Where(v => !Abgelaufen(v, jetzt)));
+            }
 
             using (var aead = new ChaCha20Poly1305(manifest.Schluessel))
             {
@@ -291,8 +310,24 @@ namespace WebRaid.Node.Raid
             }
 
             register.Merken(ManifestAdresse(adresse), new VersionsStand(manifest.Version, false));
-            if (alt != null) await BloeckeLoeschen(alt).ConfigureAwait(false);
+            if (alt != null) await Entsorgen(alt, manifest).ConfigureAwait(false);
             return true;
+        }
+
+        private long NaechsteVersion(string adresse, Manifest alt) =>
+            Math.Max(alt?.Version ?? 0, register.Lesen(ManifestAdresse(adresse))?.Version ?? 0) + 1;
+
+        private bool Abgelaufen(Manifest altversion, DateTimeOffset jetzt) =>
+            altversion.Ersetzt == null || altversion.Ersetzt.Value + aufbewahrung <= jetzt;
+
+        /// <summary>Löscht die Blöcke aller Versionen aus <paramref name="alt"/>, die <paramref name="neu"/> nicht mehr aufbewahrt</summary>
+        private async Task Entsorgen(Manifest alt, Manifest neu)
+        {
+            var behalten = neu.Altversionen.Select(v => v.Version).ToHashSet();
+            foreach (var version in new[] { alt }.Concat(alt.Altversionen).Where(v => !v.Geloescht && !behalten.Contains(v.Version)))
+            {
+                await BloeckeLoeschen(version).ConfigureAwait(false);
+            }
         }
 
         /// <inheritdoc />
@@ -314,9 +349,22 @@ namespace WebRaid.Node.Raid
 
                 await SperreSichern().ConfigureAwait(false);
                 var manifestAdresse = ManifestAdresse(adresse);
+                if (aufbewahrung > TimeSpan.Zero)
+                {
+                    // Grabstein: die Datei ist weg, ihre Versionen bleiben noch wiederherstellbar
+                    var jetzt = zeit.GetUtcNow();
+                    var grabstein = new Manifest { Version = NaechsteVersion(adresse, manifest), Geloescht = true, Geschrieben = jetzt };
+                    grabstein.Altversionen.Add(manifest.AlsAltversion(jetzt));
+                    grabstein.Altversionen.AddRange(manifest.Altversionen.Where(v => !Abgelaufen(v, jetzt)));
+                    if (!await ManifestSchreiben(adresse, grabstein).ConfigureAwait(false)) return false;
+                    register.Merken(manifestAdresse, new VersionsStand(grabstein.Version, true));
+                    await Entsorgen(manifest, grabstein).ConfigureAwait(false);
+                    return true;
+                }
+
                 register.Merken(manifestAdresse, new VersionsStand(manifest.Version, true));
-                await BloeckeLoeschen(manifest).ConfigureAwait(false);
-                await Task.WhenAll(knoten.Select(k => Sicher(() => k.Del(manifestAdresse), $"Del({manifestAdresse}) auf {k.Name}"))).ConfigureAwait(false);
+                await Entsorgen(manifest, new Manifest()).ConfigureAwait(false);
+                await ManifestEntfernen(manifestAdresse).ConfigureAwait(false);
                 return true;
             }
             finally
@@ -343,7 +391,212 @@ namespace WebRaid.Node.Raid
             }
         }
 
+        #region Versionen
+
+        /// <summary>
+        /// Die gespeicherten Versionen einer Datei, neueste zuerst: die aktuelle (falls nicht gelöscht) und die aufbewahrten
+        /// </summary>
+        /// <returns>Leer, wenn es die Datei nie gab oder nichts mehr aufbewahrt wird</returns>
+        public async Task<IReadOnlyList<DateiVersion>> Versionen(string adresse)
+        {
+            Adresse.Pruefen(adresse);
+            await SchluesselPruefen(false).ConfigureAwait(false);
+            var manifest = (await ManifestLadenMitGrabstein(adresse).ConfigureAwait(false)).Manifest;
+            if (manifest == null) return Array.Empty<DateiVersion>();
+
+            var jetzt = zeit.GetUtcNow();
+            var liste = new List<DateiVersion>();
+            if (!manifest.Geloescht) liste.Add(new DateiVersion(manifest.Version, manifest.Geschrieben, manifest.Laenge, null));
+            liste.AddRange(manifest.Altversionen.Where(v => !Abgelaufen(v, jetzt)).Select(v => new DateiVersion(v.Version, v.Geschrieben, v.Laenge, v.Ersetzt)));
+            return liste;
+        }
+
+        /// <summary>
+        /// Liest eine bestimmte, noch aufbewahrte Version
+        /// </summary>
+        /// <returns>Den Inhalt, oder <see langword="null"/>, wenn es diese Version nicht (mehr) gibt</returns>
+        public async Task<Stream> Get(string adresse, long version)
+        {
+            logger.LogDebug($"Get({adresse}, Version {version})");
+            Adresse.Pruefen(adresse);
+            await SchluesselPruefen(false).ConfigureAwait(false);
+            var manifest = (await ManifestLadenMitGrabstein(adresse).ConfigureAwait(false)).Manifest;
+            if (manifest == null) return null;
+
+            var jetzt = zeit.GetUtcNow();
+            var gesucht = !manifest.Geloescht && manifest.Version == version
+                ? manifest
+                : manifest.Altversionen.FirstOrDefault(v => v.Version == version && !Abgelaufen(v, jetzt));
+            return gesucht == null ? null : await Entschluesseln(adresse, gesucht).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Macht eine aufbewahrte Version wieder zur aktuellen, auch bei einer gelöschten Datei.
+        /// Die bisher aktuelle Version wird dabei ihrerseits aufbewahrt.
+        /// </summary>
+        /// <returns><see langword="false"/>, wenn es diese Version nicht (mehr) gibt oder das Schreiben scheitert</returns>
+        public async Task<bool> Wiederherstellen(string adresse, long version)
+        {
+            Adresse.Pruefen(adresse);
+            await SchluesselPruefen(false).ConfigureAwait(false);
+            var manifest = (await ManifestLadenMitGrabstein(adresse).ConfigureAwait(false)).Manifest;
+            var quelle = manifest?.Altversionen.FirstOrDefault(v => v.Version == version) ?? (manifest?.Version == version ? manifest : null);
+            using var inhalt = await Get(adresse, version).ConfigureAwait(false);
+            if (inhalt == null || quelle == null) return false;
+            return await Write(adresse, inhalt, quelle.DatenBloecke, quelle.ParitaetsBloecke).ConfigureAwait(false);
+        }
+
+        #endregion
+
+        #region Prüflauf
+
+        /// <summary>
+        /// Prüft alle Blöcke einer Datei samt aufbewahrter Versionen und repariert, was sich reparieren lässt:
+        /// fehlende oder beschädigte Blöcke werden aus den übrigen neu berechnet und, wenn ihr Knoten nicht erreichbar ist,
+        /// auf einen Knoten einer anderen Ausfallgruppe verlegt. Abgelaufene Versionen werden entfernt,
+        /// unvollständig verteilte Metadaten neu geschrieben.
+        /// </summary>
+        /// <param name="adresse">Adresse / Pfad im weiteren Sinn</param>
+        /// <param name="reparieren"><see langword="false"/>: nur prüfen, nichts schreiben</param>
+        /// <exception cref="IOException">Wenn eine andere Instanz das RAID gerade beschreibt</exception>
+        public async Task<PruefErgebnis> Pruefen(string adresse, bool reparieren = true)
+        {
+            logger.LogDebug($"Pruefen({adresse}, reparieren={reparieren})");
+            Adresse.Pruefen(adresse);
+
+            await schreibSperre.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                await SchluesselPruefen(reparieren).ConfigureAwait(false);
+                var (manifest, vollstaendig) = await ManifestLadenMitGrabstein(adresse).ConfigureAwait(false);
+                var ergebnis = new PruefErgebnis { Gefunden = manifest != null && !manifest.Geloescht, ManifestVollstaendig = vollstaendig };
+                if (manifest == null) return ergebnis;
+                if (reparieren) await SperreSichern().ConfigureAwait(false);
+
+                var jetzt = zeit.GetUtcNow();
+                var abgelaufen = manifest.Altversionen.Where(v => Abgelaufen(v, jetzt)).ToList();
+                var versionen = manifest.Altversionen.Except(abgelaufen).ToList();
+                if (!manifest.Geloescht) versionen.Insert(0, manifest);
+
+                var verlegt = false;
+                foreach (var version in versionen)
+                {
+                    var code = CodeFuer(version);
+                    for (var s = 0; s < version.Segmente.Count; s++)
+                    {
+                        verlegt |= await SegmentPruefen(version, code, s, reparieren, ergebnis).ConfigureAwait(false);
+                    }
+                }
+
+                if (!reparieren)
+                {
+                    ergebnis.AbgelaufeneVersionen = abgelaufen.Count;
+                    return ergebnis;
+                }
+
+                var manifestAdresse = ManifestAdresse(adresse);
+                if (abgelaufen.Count > 0)
+                {
+                    foreach (var version in abgelaufen) await BloeckeLoeschen(version).ConfigureAwait(false);
+                    manifest.Altversionen.RemoveAll(abgelaufen.Contains);
+                    ergebnis.AbgelaufeneVersionen = abgelaufen.Count;
+                }
+
+                if (manifest.Geloescht && manifest.Altversionen.Count == 0)
+                {
+                    // Nichts mehr aufzubewahren: auch der Grabstein kann weg
+                    await ManifestEntfernen(manifestAdresse).ConfigureAwait(false);
+                    ergebnis.ManifestErneuert = true;
+                }
+                else if (verlegt || abgelaufen.Count > 0 || !vollstaendig)
+                {
+                    manifest.Version = NaechsteVersion(adresse, manifest);
+                    if (await ManifestSchreiben(adresse, manifest).ConfigureAwait(false))
+                    {
+                        register.Merken(manifestAdresse, new VersionsStand(manifest.Version, manifest.Geloescht));
+                        ergebnis.ManifestErneuert = true;
+                    }
+                }
+                return ergebnis;
+            }
+            finally
+            {
+                schreibSperre.Release();
+            }
+        }
+
+        /// <returns>Ob ein Block auf einen anderen Knoten verlegt wurde (das Manifest ändert sich dann)</returns>
+        private async Task<bool> SegmentPruefen(Manifest manifest, ReedSolomon code, int s, bool reparieren, PruefErgebnis ergebnis)
+        {
+            var segment = manifest.Segmente[s];
+            var blockLaenge = BlockLaenge(segment.Laenge, code.DatenBloecke);
+            var bloecke = new byte[code.Bloecke][];
+            var vorhanden = new bool[code.Bloecke];
+
+            await Task.WhenAll(Enumerable.Range(0, code.Bloecke).Select(async j =>
+            {
+                bloecke[j] = new byte[blockLaenge];
+                var block = segment.Bloecke[j];
+                if (block == null || !knotenNachName.TryGetValue(block.Knoten, out var quelle)) return;
+                var daten = await Lesen(quelle, BlockAdresse(manifest.Kennung, s, j)).ConfigureAwait(false);
+                if (daten == null) return;
+                if (daten.Length != blockLaenge || !SHA256.HashData(daten).AsSpan().SequenceEqual(block.Hash))
+                {
+                    lock (ergebnis) ergebnis.BeschaedigteBloecke++;
+                    return;
+                }
+                bloecke[j] = daten;
+                vorhanden[j] = true;
+            })).ConfigureAwait(false);
+
+            var anzahl = vorhanden.Count(v => v);
+            ergebnis.Bloecke += code.Bloecke;
+            ergebnis.FehlendeBloecke += code.Bloecke - anzahl;
+            if (anzahl == code.Bloecke) return false;
+            if (anzahl < code.DatenBloecke)
+            {
+                logger.LogError($"Version {manifest.Version}, Segment {s}: nur {anzahl} von mindestens {code.DatenBloecke} Blöcken lesbar, nicht mehr zu retten");
+                ergebnis.VerloreneSegmente++;
+                return false;
+            }
+            if (!reparieren) return false;
+
+            code.Wiederherstellen(bloecke, vorhanden);
+            var verlegt = false;
+            for (var j = 0; j < code.Bloecke; j++)
+            {
+                if (vorhanden[j]) continue;
+                var adresse = BlockAdresse(manifest.Kennung, s, j);
+                var belegt = segment.Bloecke.Where((b, i) => i != j && b != null && gruppeVon.ContainsKey(b.Knoten)).Select(b => gruppeVon[b.Knoten]).ToHashSet();
+
+                // Zuerst der bisherige Knoten, sonst einer aus einer noch nicht belegten Ausfallgruppe
+                var bisher = segment.Bloecke[j] != null && knotenNachName.TryGetValue(segment.Bloecke[j].Knoten, out var k) ? k : null;
+                var kandidaten = (bisher == null ? Enumerable.Empty<IRawNode>() : new[] { bisher })
+                    .Concat(knoten.Where(kn => kn != bisher && !belegt.Contains(gruppeVon[kn.Name])));
+                foreach (var ziel in kandidaten)
+                {
+                    if (!await Sicher(() => ziel.Write(adresse, new MemoryStream(bloecke[j], false)), $"Write(Segment {s}, Block {j}) auf {ziel.Name}").ConfigureAwait(false)) continue;
+                    if (ziel != bisher)
+                    {
+                        segment.Bloecke[j] = new Block { Knoten = ziel.Name, Hash = SHA256.HashData(bloecke[j]) };
+                        verlegt = true;
+                        ergebnis.VerlegteBloecke++;
+                    }
+                    ergebnis.ReparierteBloecke++;
+                    break;
+                }
+            }
+            return verlegt;
+        }
+
+        #endregion
+
         #region Segmente
+
+        private ReedSolomon CodeFuer(Manifest manifest) =>
+            manifest.DatenBloecke == datenCode.DatenBloecke && manifest.ParitaetsBloecke == datenCode.ParitaetsBloecke
+                ? datenCode
+                : new ReedSolomon(manifest.DatenBloecke, manifest.ParitaetsBloecke);
 
         /// <summary>Je Segment liegen alle Blöcke in verschiedenen Ausfallgruppen; die Gruppen rotieren über die Segmente</summary>
         private IRawNode KnotenFuer(int segment, int block)
@@ -495,8 +748,21 @@ namespace WebRaid.Node.Raid
             return true;
         }
 
-        /// <returns>Das neueste lesbare Manifest, oder <see langword="null"/>, wenn kein Knoten eines hat</returns>
+        private Task ManifestEntfernen(string manifestAdresse) =>
+            Task.WhenAll(knoten.Select(k => Sicher(() => k.Del(manifestAdresse), $"Del({manifestAdresse}) auf {k.Name}")));
+
+        /// <returns>Das neueste lesbare Manifest, oder <see langword="null"/>, wenn die Datei nicht (mehr) existiert</returns>
         private async Task<Manifest> ManifestLaden(string adresse)
+        {
+            var manifest = (await ManifestLadenMitGrabstein(adresse).ConfigureAwait(false)).Manifest;
+            return manifest?.Geloescht == true ? null : manifest;
+        }
+
+        /// <returns>
+        /// Das neueste lesbare Manifest, auch ein Grabstein einer gelöschten Datei, oder <see langword="null"/>;
+        /// dazu, ob jeder Knoten ein passendes Teil davon hat
+        /// </returns>
+        private async Task<(Manifest Manifest, bool Vollstaendig)> ManifestLadenMitGrabstein(string adresse)
         {
             var manifestAdresse = ManifestAdresse(adresse);
             var bekannt = register.Lesen(manifestAdresse);
@@ -509,14 +775,17 @@ namespace WebRaid.Node.Raid
                 {
                     throw new IOException($"'{adresse}' (Version {bekannt.Version}) ist auf keinem Knoten mehr zu finden");
                 }
-                return null;
+                return (null, false);
             }
 
             Manifest neuestes = null;
+            var gelesen = new List<(byte[][] Auswahl, long Version)>();
             foreach (var auswahl in Auswahlen(teile))
             {
                 var manifest = ManifestEntschluesseln(auswahl, manifestAdresse);
-                if (manifest != null && (neuestes == null || manifest.Version > neuestes.Version)) neuestes = manifest;
+                if (manifest == null) continue;
+                gelesen.Add((auswahl, manifest.Version));
+                if (neuestes == null || manifest.Version > neuestes.Version) neuestes = manifest;
             }
 
             if (neuestes == null)
@@ -526,18 +795,20 @@ namespace WebRaid.Node.Raid
 
             if (bekannt != null)
             {
-                if (bekannt.Geloescht && neuestes.Version <= bekannt.Version)
+                if (bekannt.Geloescht && !neuestes.Geloescht && neuestes.Version <= bekannt.Version)
                 {
                     logger.LogWarning($"'{adresse}' wurde gelöscht, ein Knoten liefert noch Version {neuestes.Version}");
-                    return null;
+                    return (null, false);
                 }
                 if (neuestes.Version < bekannt.Version)
                 {
                     throw new InvalidDataException($"'{adresse}': Knoten liefern Version {neuestes.Version}, bekannt ist {bekannt.Version} (Rollback?)");
                 }
             }
-            register.Merken(manifestAdresse, new VersionsStand(neuestes.Version, false));
-            return neuestes;
+            register.Merken(manifestAdresse, new VersionsStand(neuestes.Version, neuestes.Geloescht));
+
+            var gute = gelesen.Where(g => g.Version == neuestes.Version).SelectMany(g => g.Auswahl).Distinct().Count();
+            return (neuestes, gute == knoten.Count);
         }
 
         /// <summary>Alle Kombinationen aus k Teilen mit passendem Kopf und verschiedenem Index</summary>
@@ -604,10 +875,6 @@ namespace WebRaid.Node.Raid
         #region Schreibsperre
 
         /// <summary>
-        /// Stellt sicher, dass nur diese Instanz das RAID beschreibt.
-        /// Auf jedem Knoten liegt ein mit dem Hauptschlüssel signierter Eintrag „Instanz, gültig bis“.
-        /// </summary>
-        /// <summary>
         /// Stellt sicher, dass der Hauptschlüssel zu den Knoten passt. Ohne diese Prüfung sähe ein falscher Schlüssel
         /// (z.B. der Wiederherstellungscode eines anderen RAIDs) einfach wie ein leeres RAID aus.
         /// </summary>
@@ -640,6 +907,10 @@ namespace WebRaid.Node.Raid
             schluesselBestaetigt = true;
         }
 
+        /// <summary>
+        /// Stellt sicher, dass nur diese Instanz das RAID beschreibt.
+        /// Auf jedem Knoten liegt ein mit dem Hauptschlüssel signierter Eintrag „Instanz, gültig bis“.
+        /// </summary>
         private async Task SperreSichern()
         {
             var jetzt = zeit.GetUtcNow();

@@ -56,11 +56,13 @@ Der RAID-Knoten fasst die Knoten zusammen, verschlüsselt alles und verteilt es 
 ```
 
 - `Knoten` leer oder weggelassen: alle konfigurierten Knoten.
+- `AufbewahrungTage` (Standard 7): so lange bleiben überschriebene und gelöschte Dateien wiederherstellbar, z.B. nach einem Versehen oder einem Verschlüsselungstrojaner. Kostet Platz für jede in dieser Zeit geänderte Datei; `0` löscht sofort.
 - `Ausfallgruppen`: Knoten, die gemeinsam ausfallen können (gleicher Anbieter), zählen als einer. k + m darf die Zahl der Gruppen nicht übersteigen.
 - Schlüsseldatei und Versionsregister liegen in `Datenordner`, Standard ist `%LOCALAPPDATA%\WebRaid\<Name>` bzw. `~/.local/share/WebRaid/<Name>`.
 - `Schutz`: unter Windows standardmäßig `dpapi` (die Schlüsseldatei öffnet sich nur unter demselben Windows-Konto, der Dienst startet ohne Eingabe). Sonst `passphrase` (Argon2id); die Passphrase kommt aus `PassphraseDatei` (z.B. `%CREDENTIALS_DIRECTORY%/webraid` bei systemd) oder der Umgebungsvariable `WEBRAID_PASSPHRASE`.
 - Die Schlüsseldatei wird nie automatisch angelegt. Beim Anlegen entsteht ein **Wiederherstellungscode** (14 Gruppen à 4 Zeichen). Ihn ausdrucken und sicher aufbewahren: ohne Schlüsseldatei und ohne Code sind die Daten verloren.
 - Ein falscher Schlüssel (z.B. der Code eines anderen RAIDs) wird anhand eines Prüfwerts auf den Knoten erkannt und abgewiesen.
+- `RaidNode.Pruefen(adresse)` prüft eine Datei samt aufbewahrter Versionen: fehlende oder beschädigte Blöcke werden neu berechnet und, wenn ein Knoten dauerhaft weg ist, auf einen anderen Knoten verlegt; abgelaufene Versionen werden entfernt.
 
 ## Rechtliches
 Die Idee hinter RAID ist, glaube ich, eigentlich schon alt genug, dass sie als Gemeingut in der IT durch geht.
