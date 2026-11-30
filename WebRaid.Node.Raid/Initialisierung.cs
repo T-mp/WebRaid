@@ -125,21 +125,21 @@ namespace WebRaid.Node.Raid
         /// <exception cref="FileNotFoundException">Wenn die Schlüsseldatei fehlt</exception>
         public static RaidNode Erstellen(RaidKonfiguration konfiguration, IEnumerable<IRawNode> alleKnoten, ILogger<RaidNode> logger, ISegmentCache cache = null)
         {
-            var alle = alleKnoten.ToList();
-            var knoten = alle;
-            if (konfiguration.Knoten.Count > 0)
-            {
-                var fehlend = konfiguration.Knoten.Where(n => alle.All(k => k.Name != n)).ToList();
-                if (fehlend.Count > 0) throw new InvalidOperationException($"Unbekannte Knoten in RaidNode:Knoten: {string.Join(", ", fehlend)}");
-                knoten = konfiguration.Knoten.Select(n => alle.First(k => k.Name == n)).ToList();
-            }
-
+            var knoten = Auswaehlen(konfiguration, alleKnoten);
             var pfad = konfiguration.SchluesselPfad;
             if (!File.Exists(pfad))
             {
                 throw new FileNotFoundException($"Keine Schlüsseldatei für das RAID '{konfiguration.Name}'. Neu anlegen oder aus dem Wiederherstellungscode wiederherstellen.", pfad);
             }
+            return Erstellen(konfiguration, knoten, logger, cache, Schluesseldatei.Laden(pfad, konfiguration.SchutzErstellen()));
+        }
 
+        /// <summary>
+        /// Erstellt den <see cref="RaidNode"/> laut <paramref name="konfiguration"/> mit einem bereits geladenen Schlüssel
+        /// </summary>
+        public static RaidNode Erstellen(RaidKonfiguration konfiguration, IEnumerable<IRawNode> alleKnoten, ILogger<RaidNode> logger, ISegmentCache cache, ISchluesselQuelle schluessel)
+        {
+            var knoten = Auswaehlen(konfiguration, alleKnoten);
             return new RaidNode(konfiguration.Name, knoten,
                 new RaidOptionen
                 {
@@ -151,8 +151,22 @@ namespace WebRaid.Node.Raid
                     SegmentCache = cache,
                     Versionsregister = new DateiVersionsregister(konfiguration.RegisterPfad)
                 },
-                Schluesseldatei.Laden(pfad, konfiguration.SchutzErstellen()),
+                schluessel ?? throw new ArgumentNullException(nameof(schluessel)),
                 logger);
+        }
+
+        private static List<IRawNode> Auswaehlen(RaidKonfiguration konfiguration, IEnumerable<IRawNode> alleKnoten)
+        {
+            var alle = alleKnoten.ToList();
+            var knoten = alle;
+            if (konfiguration.Knoten.Count > 0)
+            {
+                var fehlend = konfiguration.Knoten.Where(n => alle.All(k => k.Name != n)).ToList();
+                if (fehlend.Count > 0) throw new InvalidOperationException($"Unbekannte Knoten in RaidNode:Knoten: {string.Join(", ", fehlend)}");
+                knoten = konfiguration.Knoten.Select(n => alle.First(k => k.Name == n)).ToList();
+            }
+
+            return knoten;
         }
     }
 }

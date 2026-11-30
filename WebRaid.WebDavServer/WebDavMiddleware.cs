@@ -65,31 +65,19 @@ namespace WebRaid.WebDavServer
         private static readonly XNamespace Dav = "DAV:";
         private static readonly FileExtensionContentTypeProvider Typen = new FileExtensionContentTypeProvider();
 
-        private readonly RaidDateisystem fs;
-        private readonly WebDavOptionen optionen;
+        private readonly IDateisystemQuelle quelle;
+        private readonly Zugangspruefung zugang;
         private readonly ILogger<WebDavMiddleware> logger;
-        private readonly ConcurrentDictionary<string, bool> angemeldet = new ConcurrentDictionary<string, bool>();
 
         /// <summary>
-        /// Middleware über <paramref name="fs"/>; als Endpunkt gedacht, ruft also keine weitere Middleware auf
+        /// Middleware über das Dateisystem aus <paramref name="quelle"/>; als Endpunkt gedacht, ruft also keine weitere
+        /// Middleware auf
         /// </summary>
-        public WebDavMiddleware(RequestDelegate _, RaidDateisystem fs, WebDavOptionen optionen, ILogger<WebDavMiddleware> logger)
+        public WebDavMiddleware(RequestDelegate _, IDateisystemQuelle quelle, ILogger<WebDavMiddleware> logger)
         {
-            this.fs = fs ?? throw new ArgumentNullException(nameof(fs));
-            this.optionen = optionen ?? new WebDavOptionen();
+            this.quelle = quelle ?? throw new ArgumentNullException(nameof(quelle));
             this.logger = logger ?? throw new ArgumentNullException(nameof(logger));
-
-            if (!this.optionen.NurLokal)
-            {
-                var benutzer = this.optionen.Benutzer ?? new List<WebDavBenutzer>();
-                if (benutzer.Count == 0 || benutzer.Any(b => string.IsNullOrWhiteSpace(b.Name) || string.IsNullOrWhiteSpace(b.PasswortHash)))
-                {
-                    throw new InvalidOperationException(
-                        "WebDav:NurLokal ist aus, aber unter WebDav:Benutzer fehlt ein Zugang (Name und PasswortHash, siehe 'WebRaid.UI passwort-hash')");
-                }
-                // Format früh prüfen statt beim ersten Anmeldeversuch
-                foreach (var b in benutzer) Passwort.Pruefen("-", b.PasswortHash);
-            }
+            zugang = new Zugangspruefung(() => quelle.Optionen, logger);
         }
 
         /// <summary>Bearbeitet eine Anfrage</summary>
@@ -97,7 +85,17 @@ namespace WebRaid.WebDavServer
         {
             var anfrage = context.Request;
             var antwort = context.Response;
-            if (!Zugelassen(context)) return;
+            if (!zugang.Zugelassen(context)) return;
+
+            var fs = quelle.Dateisystem;
+            if (fs == null)
+            {
+                // Noch nicht eingerichtet (kein Schlüssel, keine Konten) oder Knoten nicht erreichbar
+                antwort.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                antwort.ContentType = "text/plain; charset=utf-8";
+                await antwort.WriteAsync("WebRaid ist nicht bereit: " + (quelle.Fehler ?? "unbekannt") + ". Einrichtung: /_verwaltung/").ConfigureAwait(false);
+                return;
+            }
 
             var pfad = Pfad(anfrage.Path);
             var methode = anfrage.Method;
@@ -107,16 +105,16 @@ namespace WebRaid.WebDavServer
                 switch (anfrage.Method.ToUpperInvariant())
                 {
                     case "OPTIONS": Optionen(antwort); break;
-                    case "PROPFIND": await Propfind(context, pfad).ConfigureAwait(false); break;
-                    case "GET": await Get(context, pfad, true).ConfigureAwait(false); break;
-                    case "HEAD": await Get(context, pfad, false).ConfigureAwait(false); break;
-                    case "PUT": await Put(context, pfad).ConfigureAwait(false); break;
-                    case "DELETE": await Delete(context, pfad).ConfigureAwait(false); break;
-                    case "MKCOL": await Mkcol(context, pfad).ConfigureAwait(false); break;
-                    case "MOVE": await MoveOderCopy(context, pfad, true).ConfigureAwait(false); break;
-                    case "COPY": await MoveOderCopy(context, pfad, false).ConfigureAwait(false); break;
-                    case "PROPPATCH": await Proppatch(context, pfad).ConfigureAwait(false); break;
-                    case "LOCK": await Lock(context, pfad).ConfigureAwait(false); break;
+                    case "PROPFIND": await Propfind(fs, context, pfad).ConfigureAwait(false); break;
+                    case "GET": await Get(fs, context, pfad, true).ConfigureAwait(false); break;
+                    case "HEAD": await Get(fs, context, pfad, false).ConfigureAwait(false); break;
+                    case "PUT": await Put(fs, context, pfad).ConfigureAwait(false); break;
+                    case "DELETE": await Delete(fs, context, pfad).ConfigureAwait(false); break;
+                    case "MKCOL": await Mkcol(fs, context, pfad).ConfigureAwait(false); break;
+                    case "MOVE": await MoveOderCopy(fs, context, pfad, true).ConfigureAwait(false); break;
+                    case "COPY": await MoveOderCopy(fs, context, pfad, false).ConfigureAwait(false); break;
+                    case "PROPPATCH": await Proppatch(fs, context, pfad).ConfigureAwait(false); break;
+                    case "LOCK": await Lock(fs, context, pfad).ConfigureAwait(false); break;
                     case "UNLOCK": antwort.StatusCode = StatusCodes.Status204NoContent; break;
                     default: antwort.StatusCode = StatusCodes.Status405MethodNotAllowed; break;
                 }
@@ -151,7 +149,7 @@ namespace WebRaid.WebDavServer
             antwort.StatusCode = StatusCodes.Status200OK;
         }
 
-        private async Task Propfind(HttpContext context, string pfad)
+        private async Task Propfind(RaidDateisystem fs, HttpContext context, string pfad)
         {
             var tiefe = context.Request.Headers["Depth"].ToString();
             if (tiefe.Equals("infinity", StringComparison.OrdinalIgnoreCase))
@@ -199,7 +197,7 @@ namespace WebRaid.WebDavServer
                 new XElement(Dav + "lockentry", new XElement(Dav + "lockscope", new XElement(Dav + "exclusive")), new XElement(Dav + "locktype", new XElement(Dav + "write"))));
         }
 
-        private async Task Get(HttpContext context, string pfad, bool mitInhalt)
+        private async Task Get(RaidDateisystem fs, HttpContext context, string pfad, bool mitInhalt)
         {
             var antwort = context.Response;
             var eintrag = await fs.Info(pfad).ConfigureAwait(false);
@@ -210,7 +208,7 @@ namespace WebRaid.WebDavServer
             }
             if (eintrag.Art == EintragsArt.Ordner)
             {
-                await Ordnerseite(context, pfad, mitInhalt).ConfigureAwait(false);
+                await Ordnerseite(fs, context, pfad, mitInhalt).ConfigureAwait(false);
                 return;
             }
 
@@ -253,7 +251,7 @@ namespace WebRaid.WebDavServer
             }
         }
 
-        private async Task Ordnerseite(HttpContext context, string pfad, bool mitInhalt)
+        private async Task Ordnerseite(RaidDateisystem fs, HttpContext context, string pfad, bool mitInhalt)
         {
             var basis = context.Request.PathBase.Value ?? string.Empty;
             var html = new StringBuilder("<!doctype html><meta charset=\"utf-8\"><title>WebRaid</title><ul>");
@@ -269,7 +267,7 @@ namespace WebRaid.WebDavServer
             if (mitInhalt) await context.Response.Body.WriteAsync(daten).ConfigureAwait(false);
         }
 
-        private async Task Put(HttpContext context, string pfad)
+        private async Task Put(RaidDateisystem fs, HttpContext context, string pfad)
         {
             var vorher = await fs.Info(pfad).ConfigureAwait(false);
             if (vorher?.Art == EintragsArt.Ordner)
@@ -281,7 +279,7 @@ namespace WebRaid.WebDavServer
             context.Response.StatusCode = vorher == null ? StatusCodes.Status201Created : StatusCodes.Status204NoContent;
         }
 
-        private async Task Delete(HttpContext context, string pfad)
+        private async Task Delete(RaidDateisystem fs, HttpContext context, string pfad)
         {
             if (Pfadteile(pfad).Length == 0)
             {
@@ -292,7 +290,7 @@ namespace WebRaid.WebDavServer
             context.Response.StatusCode = StatusCodes.Status204NoContent;
         }
 
-        private async Task Mkcol(HttpContext context, string pfad)
+        private async Task Mkcol(RaidDateisystem fs, HttpContext context, string pfad)
         {
             if (context.Request.ContentLength > 0)
             {
@@ -315,7 +313,7 @@ namespace WebRaid.WebDavServer
             context.Response.StatusCode = StatusCodes.Status201Created;
         }
 
-        private async Task MoveOderCopy(HttpContext context, string pfad, bool verschieben)
+        private async Task MoveOderCopy(RaidDateisystem fs, HttpContext context, string pfad, bool verschieben)
         {
             var antwort = context.Response;
             var ziel = Ziel(context);
@@ -356,12 +354,12 @@ namespace WebRaid.WebDavServer
             }
             else
             {
-                await Kopieren(quelle, ziel, context.Request.Headers["Depth"].ToString() != "0").ConfigureAwait(false);
+                await Kopieren(fs, quelle, ziel, context.Request.Headers["Depth"].ToString() != "0").ConfigureAwait(false);
             }
             antwort.StatusCode = vorhanden == null || nurSchreibweise ? StatusCodes.Status201Created : StatusCodes.Status204NoContent;
         }
 
-        private async Task Kopieren(Eintrag quelle, string ziel, bool rekursiv)
+        private static async Task Kopieren(RaidDateisystem fs, Eintrag quelle, string ziel, bool rekursiv)
         {
             if (quelle.Art == EintragsArt.Datei)
             {
@@ -374,11 +372,11 @@ namespace WebRaid.WebDavServer
             if (!rekursiv) return;
             foreach (var kind in await fs.Auflisten(quelle.Pfad).ConfigureAwait(false))
             {
-                await Kopieren(kind, ziel.TrimEnd('/') + "/" + kind.Name, true).ConfigureAwait(false);
+                await Kopieren(fs, kind, ziel.TrimEnd('/') + "/" + kind.Name, true).ConfigureAwait(false);
             }
         }
 
-        private async Task Proppatch(HttpContext context, string pfad)
+        private async Task Proppatch(RaidDateisystem fs, HttpContext context, string pfad)
         {
             var eintrag = await fs.Info(pfad).ConfigureAwait(false);
             if (eintrag == null)
@@ -401,7 +399,7 @@ namespace WebRaid.WebDavServer
             await Multistatus(context.Response, multistatus).ConfigureAwait(false);
         }
 
-        private async Task Lock(HttpContext context, string pfad)
+        private async Task Lock(RaidDateisystem fs, HttpContext context, string pfad)
         {
             var antwort = context.Response;
             var eintrag = await fs.Info(pfad).ConfigureAwait(false);
@@ -434,108 +432,8 @@ namespace WebRaid.WebDavServer
 
         #region Hilfen
 
-        /// <summary>
-        /// Lässt Anfragen vom eigenen Rechner immer zu. Andere nur, wenn <see cref="WebDavOptionen.NurLokal"/> aus ist, sie
-        /// über HTTPS kommen und sich anmelden. Setzt bei Ablehnung den Status.
-        /// </summary>
-        private bool Zugelassen(HttpContext context)
-        {
-            var anfrage = context.Request;
-            if (IstLokal(context) && LokalerName(anfrage)) return true;
-            if (optionen.NurLokal || !GleicherUrsprung(anfrage))
-            {
-                context.Response.StatusCode = StatusCodes.Status403Forbidden;
-                return false;
-            }
-            if (!anfrage.IsHttps && !optionen.UnsicheresHttpErlauben)
-            {
-                logger.LogWarning("Anfrage von {Absender} ohne HTTPS abgewiesen", context.Connection.RemoteIpAddress);
-                context.Response.StatusCode = StatusCodes.Status403Forbidden;
-                return false;
-            }
-            if (Angemeldet(anfrage)) return true;
-
-            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-            context.Response.Headers.WWWAuthenticate = "Basic realm=\"WebRaid\", charset=\"UTF-8\"";
-            return false;
-        }
-
-        private bool Angemeldet(HttpRequest anfrage)
-        {
-            if (!AuthenticationHeaderValue.TryParse(anfrage.Headers.Authorization.ToString(), out var kopf) ||
-                !string.Equals(kopf.Scheme, "Basic", StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty(kopf.Parameter))
-            {
-                return false;
-            }
-
-            string name, passwort;
-            try
-            {
-                var text = Encoding.UTF8.GetString(Convert.FromBase64String(kopf.Parameter));
-                var trenner = text.IndexOf(':');
-                if (trenner <= 0) return false;
-                name = text[..trenner];
-                passwort = text[(trenner + 1)..];
-            }
-            catch (FormatException)
-            {
-                return false;
-            }
-
-            // PBKDF2 ist absichtlich langsam; Windows schickt die Anmeldung mit jeder Anfrage, also Erfolge merken
-            var merker = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(name + "\0" + passwort)));
-            if (angemeldet.ContainsKey(merker)) return true;
-
-            var benutzer = optionen.Benutzer.FirstOrDefault(b => string.Equals(b.Name, name, StringComparison.Ordinal));
-            // Auch für unbekannte Namen rechnen, damit die Antwortzeit nicht verrät, welche Namen es gibt
-            var ok = Passwort.Pruefen(passwort, (benutzer ?? optionen.Benutzer[0]).PasswortHash) && benutzer != null;
-            if (!ok)
-            {
-                logger.LogWarning("Anmeldung als {Name} fehlgeschlagen", Bereinigt(name));
-                return false;
-            }
-            angemeldet[merker] = true;
-            return true;
-        }
-
-        /// <summary>Ein mitgeschickter <c>Origin</c> muss zum angefragten Host passen (Schutz gegen fremde Webseiten)</summary>
-        internal static bool GleicherUrsprung(HttpRequest anfrage)
-        {
-            var herkunft = anfrage.Headers.Origin.ToString();
-            if (string.IsNullOrEmpty(herkunft)) return true;
-            return Uri.TryCreate(herkunft, UriKind.Absolute, out var uri) &&
-                   string.Equals(uri.Authority, anfrage.Host.Value, StringComparison.OrdinalIgnoreCase);
-        }
-
-        private static bool IstLokal(HttpContext context)
-        {
-            var ip = context.Connection.RemoteIpAddress;
-            return ip == null || IPAddress.IsLoopback(ip);
-        }
-
-        /// <summary>
-        /// Schutz gegen DNS-Rebinding: eine fremde Webseite kann ihren Namen auf 127.0.0.1 zeigen lassen und wäre dann
-        /// für den Browser „gleicher Ursprung“. Die Anfrage kommt zwar vom eigenen Rechner, trägt aber ihren Namen im
-        /// <c>Host</c>-Kopf. Angenommen werden daher nur Anfragen an localhost/127.x/[::1] und, falls der Browser einen
-        /// <c>Origin</c>-Kopf mitschickt, nur von solchen Seiten.
-        /// </summary>
-        internal static bool LokalerName(HttpRequest anfrage)
-        {
-            if (!anfrage.Host.HasValue || !IstLoopbackName(anfrage.Host.Host)) return false;
-            var herkunft = anfrage.Headers.Origin.ToString();
-            if (string.IsNullOrEmpty(herkunft)) return true;
-            return Uri.TryCreate(herkunft, UriKind.Absolute, out var uri) && IstLoopbackName(uri.Host);
-        }
-
-        private static bool IstLoopbackName(string name)
-        {
-            if (string.Equals(name, "localhost", StringComparison.OrdinalIgnoreCase)) return true;
-            return IPAddress.TryParse(name.Trim('[', ']'), out var ip) && IPAddress.IsLoopback(ip);
-        }
-
         /// <summary>Für das Protokoll: Steuerzeichen (z.B. Zeilenumbrüche) aus Werten des Absenders entfernen</summary>
-        internal static string Bereinigt(string wert) =>
-            wert == null ? null : new string(wert.Select(z => char.IsControl(z) ? '_' : z).ToArray());
+        internal static string Bereinigt(string wert) => Zugangspruefung.Bereinigt(wert);
 
         private static string Pfad(PathString pfad) => string.IsNullOrEmpty(pfad.Value) ? "/" : pfad.Value;
 

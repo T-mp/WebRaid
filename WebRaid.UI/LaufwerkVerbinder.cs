@@ -9,6 +9,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.Extensions.Logging;
+using WebRaid.Verwaltung;
 
 namespace WebRaid.UI
 {
@@ -25,12 +26,13 @@ namespace WebRaid.UI
         private readonly string buchstabe;
 
         /// <summary>Liest den Laufwerksbuchstaben aus der Konfiguration</summary>
-        public LaufwerkVerbinder(IHostApplicationLifetime lebenszeit, IServer server, IConfiguration konfiguration, ILogger<LaufwerkVerbinder> logger)
+        public LaufwerkVerbinder(IHostApplicationLifetime lebenszeit, IServer server, IConfiguration konfiguration, RaidHalter halter,
+            ILogger<LaufwerkVerbinder> logger)
         {
             this.lebenszeit = lebenszeit;
             this.server = server;
             this.logger = logger;
-            buchstabe = konfiguration["Laufwerk:Buchstabe"]?.Trim().TrimEnd(':');
+            buchstabe = (halter.Einstellungen.Laufwerk ?? konfiguration["Laufwerk:Buchstabe"])?.Trim().TrimEnd(':');
         }
 
         /// <inheritdoc />

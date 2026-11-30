@@ -41,15 +41,15 @@ namespace WebRaid.WebDavServer
     /// </summary>
     public sealed class Pruefdienst : BackgroundService
     {
-        private readonly RaidDateisystem fs;
+        private readonly IDateisystemQuelle quelle;
         private readonly PruefOptionen optionen;
         private readonly TimeProvider zeit;
         private readonly ILogger<Pruefdienst> logger;
 
-        /// <summary>Prüfdienst über <paramref name="fs"/></summary>
-        public Pruefdienst(RaidDateisystem fs, PruefOptionen optionen, ILogger<Pruefdienst> logger, TimeProvider zeit = null)
+        /// <summary>Prüfdienst über das jeweils aktuelle Dateisystem aus <paramref name="quelle"/></summary>
+        public Pruefdienst(IDateisystemQuelle quelle, PruefOptionen optionen, ILogger<Pruefdienst> logger, TimeProvider zeit = null)
         {
-            this.fs = fs ?? throw new ArgumentNullException(nameof(fs));
+            this.quelle = quelle ?? throw new ArgumentNullException(nameof(quelle));
             this.optionen = optionen ?? new PruefOptionen();
             this.logger = logger ?? throw new ArgumentNullException(nameof(logger));
             this.zeit = zeit ?? TimeProvider.System;
@@ -57,6 +57,11 @@ namespace WebRaid.WebDavServer
 
         /// <summary>Zeitpunkt des letzten vollständigen Laufs, falls bekannt</summary>
         public DateTimeOffset? LetzterLauf { get; private set; }
+
+        /// <summary>Gerade läuft ein Prüflauf</summary>
+        public bool Laeuft => laeuft == 1;
+
+        private int laeuft;
 
         /// <summary>Ergebnis des letzten Laufs seit dem Start</summary>
         public GesamtPruefung LetztesErgebnis { get; private set; }
@@ -95,6 +100,18 @@ namespace WebRaid.WebDavServer
         /// </summary>
         public async Task<GesamtPruefung> EinmalPruefen()
         {
+            var fs = quelle.Dateisystem;
+            if (fs == null)
+            {
+                logger.LogWarning("Prüflauf übersprungen, WebRaid ist nicht bereit: {Fehler}", quelle.Fehler);
+                return null;
+            }
+
+            if (Interlocked.Exchange(ref laeuft, 1) == 1)
+            {
+                logger.LogInformation("Prüflauf läuft bereits");
+                return null;
+            }
             logger.LogInformation("Prüflauf beginnt");
             try
             {
@@ -122,6 +139,10 @@ namespace WebRaid.WebDavServer
             {
                 logger.LogError(e, "Prüflauf abgebrochen");
                 return null;
+            }
+            finally
+            {
+                Interlocked.Exchange(ref laeuft, 0);
             }
         }
 

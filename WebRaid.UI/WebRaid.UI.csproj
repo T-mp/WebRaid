@@ -13,6 +13,7 @@
     <ProjectReference Include="..\WebRaid.Node.WebDav\WebRaid.Node.WebDav.csproj" />
     <ProjectReference Include="..\WebRaid.Node.WebDe\WebRaid.Node.WebDe.csproj" />
     <ProjectReference Include="..\WebRaid.WebDavServer\WebRaid.WebDavServer.csproj" />
+    <ProjectReference Include="..\WebRaid.Verwaltung\WebRaid.Verwaltung.csproj" />
   </ItemGroup>
 
   <ItemGroup>
