@@ -16,6 +16,7 @@ using WebRaid.Node.Raid;
 using WebRaid.Node.WebDav;
 using WebRaid.VDS;
 using WebRaid.WebDavServer;
+using tmp.dotnet.Logging.Extensions.Interpolation;
 
 namespace WebRaid.Verwaltung
 {
@@ -197,8 +198,8 @@ namespace WebRaid.Verwaltung
                 Raid = raid;
                 Dateisystem = dateisystem;
                 Fehler = fehler;
-                if (fehler == null) logger.LogInformation("RAID '{Name}' bereit", raid.Name);
-                else logger.LogWarning("RAID nicht bereit: {Fehler}", fehler);
+                if (fehler == null) logger.Information($"RAID '{raid.Name:=Name}' bereit");
+                else logger.Warning($"RAID nicht bereit: {fehler:=Fehler}");
             }
             finally
             {
@@ -330,7 +331,7 @@ namespace WebRaid.Verwaltung
             {
                 ergebnis = "Fehler: " + e.Message;
             }
-            logger.LogInformation("Verbindungstest {Konto}: {Ergebnis}", Zugangspruefung.Bereinigt(name), ergebnis);
+            logger.Information($"Verbindungstest {name:=Konto}: {ergebnis:=Ergebnis}");
             return testergebnisse[name] = ergebnis;
         }
 
@@ -363,7 +364,7 @@ namespace WebRaid.Verwaltung
                 }
                 catch (IOException e)
                 {
-                    logger.LogDebug(e, "Schreibsperre nicht freigegeben");
+                    logger.Debug(e, $"Schreibsperre nicht freigegeben");
                 }
             }
         }

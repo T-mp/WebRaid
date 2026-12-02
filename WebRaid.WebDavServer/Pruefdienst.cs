@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using WebRaid.VDS;
+using tmp.dotnet.Logging.Extensions.Interpolation;
 
 namespace WebRaid.WebDavServer
 {
@@ -71,7 +72,7 @@ namespace WebRaid.WebDavServer
         {
             if (optionen.Intervall <= TimeSpan.Zero)
             {
-                logger.LogInformation("Regelmäßiger Prüflauf ist abgeschaltet");
+                logger.Information($"Regelmäßiger Prüflauf ist abgeschaltet");
                 return;
             }
 
@@ -80,7 +81,7 @@ namespace WebRaid.WebDavServer
             while (!stoppen.IsCancellationRequested)
             {
                 var warten = Wartezeit(LetzterLauf, start, zeit.GetUtcNow(), optionen.Intervall, optionen.FruehestensNach);
-                logger.LogInformation("Nächster Prüflauf in {Wartezeit}", warten);
+                logger.Information($"Nächster Prüflauf in {warten:=Wartezeit}");
                 try
                 {
                     await Task.Delay(warten, zeit, stoppen).ConfigureAwait(false);
@@ -103,16 +104,16 @@ namespace WebRaid.WebDavServer
             var fs = quelle.Dateisystem;
             if (fs == null)
             {
-                logger.LogWarning("Prüflauf übersprungen, WebRaid ist nicht bereit: {Fehler}", quelle.Fehler);
+                logger.Warning($"Prüflauf übersprungen, WebRaid ist nicht bereit: {quelle.Fehler:=Fehler}");
                 return null;
             }
 
             if (Interlocked.Exchange(ref laeuft, 1) == 1)
             {
-                logger.LogInformation("Prüflauf läuft bereits");
+                logger.Information($"Prüflauf läuft bereits");
                 return null;
             }
-            logger.LogInformation("Prüflauf beginnt");
+            logger.Information($"Prüflauf beginnt");
             try
             {
                 var ergebnis = await fs.AllesPruefen(reparieren: true).ConfigureAwait(false);
@@ -120,24 +121,20 @@ namespace WebRaid.WebDavServer
                 LetzterLauf = zeit.GetUtcNow();
                 ZustandSchreiben(LetzterLauf.Value);
 
-                var text = "Prüflauf fertig: {Ordner} Ordner, {Dateien} Dateien, {Bloecke} Blöcke; {Fehlend} fehlten, " +
-                           "{Repariert} neu abgelegt ({Verlegt} verlegt), {Abgelaufen} alte Versionen und {Endgueltig} Papierkorb-Einträge entfernt";
-                var werte = new object[]
-                {
-                    ergebnis.Ordner, ergebnis.Dateien, ergebnis.Bloecke, ergebnis.FehlendeBloecke, ergebnis.ReparierteBloecke,
-                    ergebnis.VerlegteBloecke, ergebnis.AbgelaufeneVersionen, ergebnis.EndgueltigGeloescht
-                };
-                if (ergebnis.Fehlerfrei) logger.LogInformation(text, werte);
-                else logger.LogWarning(text, werte);
+                var stufe = ergebnis.Fehlerfrei ? LogLevel.Information : LogLevel.Warning;
+                logger.Log(stufe, $"Prüflauf fertig: {ergebnis.Ordner:=Ordner} Ordner, {ergebnis.Dateien:=Dateien} Dateien, " +
+                                  $"{ergebnis.Bloecke:=Bloecke} Blöcke; {ergebnis.FehlendeBloecke:=Fehlend} fehlten, " +
+                                  $"{ergebnis.ReparierteBloecke:=Repariert} neu abgelegt ({ergebnis.VerlegteBloecke:=Verlegt} verlegt), " +
+                                  $"{ergebnis.AbgelaufeneVersionen:=Abgelaufen} alte Versionen und {ergebnis.EndgueltigGeloescht:=Endgueltig} Papierkorb-Einträge entfernt");
                 foreach (var pfad in ergebnis.Verloren)
                 {
-                    logger.LogError("Verloren (nicht genug Blöcke erreichbar): {Pfad}", pfad);
+                    logger.Error($"Verloren (nicht genug Blöcke erreichbar): {pfad:=Pfad}");
                 }
                 return ergebnis;
             }
             catch (Exception e) when (e is IOException || e is InvalidDataException || e is UnauthorizedAccessException)
             {
-                logger.LogError(e, "Prüflauf abgebrochen");
+                logger.Error(e, $"Prüflauf abgebrochen");
                 return null;
             }
             finally
@@ -169,7 +166,7 @@ namespace WebRaid.WebDavServer
             }
             catch (IOException e)
             {
-                logger.LogWarning(e, "Zeitpunkt des letzten Prüflaufs nicht lesbar");
+                logger.Warning(e, $"Zeitpunkt des letzten Prüflaufs nicht lesbar");
                 return null;
             }
         }
@@ -185,7 +182,7 @@ namespace WebRaid.WebDavServer
             }
             catch (IOException e)
             {
-                logger.LogWarning(e, "Zeitpunkt des Prüflaufs nicht speicherbar");
+                logger.Warning(e, $"Zeitpunkt des Prüflaufs nicht speicherbar");
             }
         }
     }

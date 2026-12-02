@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using WebRaid.Node.Raid;
+using tmp.dotnet.Logging.Extensions.Interpolation;
 
 namespace WebRaid.VDS
 {
@@ -467,7 +468,7 @@ namespace WebRaid.VDS
             }
             catch (Exception e) when (e is IOException || e is InvalidDataException || e is JsonException)
             {
-                logger.LogError(e, $"Ordner '{pfad}' ist nicht lesbar");
+                logger.Error(e, $"Ordner '{pfad}' ist nicht lesbar");
                 ergebnis.Verloren.Add(pfad);
                 return;
             }
@@ -592,7 +593,7 @@ namespace WebRaid.VDS
             }
             catch (IOException e)
             {
-                logger.LogWarning(e, $"Ordner {eintrag.Id} war schon weg");
+                logger.Warning(e, $"Ordner {eintrag.Id} war schon weg");
                 return;
             }
             foreach (var kind in ordner.Eintraege.Values.Concat(ordner.Daten.Papierkorb).ToList())

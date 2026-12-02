@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using tmp.dotnet.Logging.Extensions.Interpolation;
 using WebRaid.WebDavServer;
 
 namespace WebRaid.Verwaltung
@@ -157,7 +158,7 @@ namespace WebRaid.Verwaltung
             catch (Exception e) when (e is ArgumentException || e is InvalidOperationException || e is IOException ||
                                       e is FormatException || e is CryptographicException || e is PlatformNotSupportedException)
             {
-                logger.LogInformation(e, "Verwaltung: {Pfad} abgelehnt", Zugangspruefung.Bereinigt(pfad));
+                logger.Information(e, $"Verwaltung: {pfad:=Pfad} abgelehnt");
                 antwort.StatusCode = StatusCodes.Status400BadRequest;
                 await Seite(context, null, e.Message).ConfigureAwait(false);
             }

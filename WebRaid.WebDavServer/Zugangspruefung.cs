@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
+using tmp.dotnet.Logging.Extensions.Interpolation;
 
 namespace WebRaid.WebDavServer
 {
@@ -60,7 +61,7 @@ namespace WebRaid.WebDavServer
             }
             if (!anfrage.IsHttps && !aktuell.UnsicheresHttpErlauben)
             {
-                logger.LogWarning("Anfrage von {Absender} ohne HTTPS abgewiesen", context.Connection.RemoteIpAddress);
+                logger.Warning($"Anfrage von {context.Connection.RemoteIpAddress:=Absender} ohne HTTPS abgewiesen");
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
                 return false;
             }
@@ -117,7 +118,7 @@ namespace WebRaid.WebDavServer
             var ok = Passwort.Pruefen(passwort, (benutzer ?? benutzerListe[0]).PasswortHash) && benutzer != null;
             if (!ok)
             {
-                logger.LogWarning("Anmeldung als {Name} fehlgeschlagen", Bereinigt(name));
+                logger.Warning($"Anmeldung als {name:=Name} fehlgeschlagen");
                 return false;
             }
             angemeldet[merker] = true;
@@ -158,9 +159,5 @@ namespace WebRaid.WebDavServer
             if (string.Equals(name, "localhost", StringComparison.OrdinalIgnoreCase)) return true;
             return IPAddress.TryParse(name.Trim('[', ']'), out var ip) && IPAddress.IsLoopback(ip);
         }
-
-        /// <summary>Für das Protokoll: Steuerzeichen (z.B. Zeilenumbrüche) aus Werten des Absenders entfernen</summary>
-        public static string Bereinigt(string wert) =>
-            wert == null ? null : new string(wert.Select(z => char.IsControl(z) ? '_' : z).ToArray());
     }
 }

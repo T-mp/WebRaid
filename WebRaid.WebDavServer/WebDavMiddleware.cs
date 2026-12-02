@@ -14,6 +14,7 @@ using System.Xml.Linq;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.Logging;
+using tmp.dotnet.Logging.Extensions.Interpolation;
 using WebRaid.VDS;
 
 namespace WebRaid.WebDavServer
@@ -99,7 +100,7 @@ namespace WebRaid.WebDavServer
 
             var pfad = Pfad(anfrage.Path);
             var methode = anfrage.Method;
-            logger.LogDebug("{Methode} {Pfad}", Bereinigt(methode), Bereinigt(pfad));
+            logger.Debug($"{methode:=Methode} {pfad:=Pfad}");
             try
             {
                 switch (anfrage.Method.ToUpperInvariant())
@@ -129,12 +130,12 @@ namespace WebRaid.WebDavServer
             }
             catch (ArgumentException e)
             {
-                logger.LogInformation(e, "{Methode} {Pfad} abgelehnt", Bereinigt(methode), Bereinigt(pfad));
+                logger.Information(e, $"{methode:=Methode} {pfad:=Pfad} abgelehnt");
                 antwort.StatusCode = StatusCodes.Status400BadRequest;
             }
             catch (IOException e) when (!antwort.HasStarted)
             {
-                logger.LogWarning(e, "{Methode} {Pfad} fehlgeschlagen", Bereinigt(methode), Bereinigt(pfad));
+                logger.Warning(e, $"{methode:=Methode} {pfad:=Pfad} fehlgeschlagen");
                 antwort.StatusCode = StatusCodes.Status409Conflict;
             }
         }
@@ -432,8 +433,6 @@ namespace WebRaid.WebDavServer
 
         #region Hilfen
 
-        /// <summary>Für das Protokoll: Steuerzeichen (z.B. Zeilenumbrüche) aus Werten des Absenders entfernen</summary>
-        internal static string Bereinigt(string wert) => Zugangspruefung.Bereinigt(wert);
 
         private static string Pfad(PathString pfad) => string.IsNullOrEmpty(pfad.Value) ? "/" : pfad.Value;
 

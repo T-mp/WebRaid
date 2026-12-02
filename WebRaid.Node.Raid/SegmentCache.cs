@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Microsoft.Extensions.Logging;
+using tmp.dotnet.Logging.Extensions.Interpolation;
 
 namespace WebRaid.Node.Raid
 {
@@ -110,7 +111,7 @@ namespace WebRaid.Node.Raid
                 }
                 catch (IOException e)
                 {
-                    logger.LogWarning(e, $"Cache-Eintrag {schluessel} nicht lesbar");
+                    logger.Warning(e, $"Cache-Eintrag {schluessel} nicht lesbar");
                     Entfernen(schluessel);
                     return null;
                 }
@@ -137,7 +138,7 @@ namespace WebRaid.Node.Raid
                 catch (IOException e)
                 {
                     // Ein voller Datenträger o.ä. darf das Lesen und Schreiben nicht stören
-                    logger.LogWarning(e, $"Cache-Eintrag {schluessel} nicht schreibbar");
+                    logger.Warning(e, $"Cache-Eintrag {schluessel} nicht schreibbar");
                 }
             }
         }
@@ -167,7 +168,7 @@ namespace WebRaid.Node.Raid
             }
             catch (IOException e)
             {
-                logger.LogWarning(e, $"Cache-Eintrag {schluessel} nicht löschbar");
+                logger.Warning(e, $"Cache-Eintrag {schluessel} nicht löschbar");
             }
         }
 

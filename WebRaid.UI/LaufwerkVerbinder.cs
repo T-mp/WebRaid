@@ -10,6 +10,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.Extensions.Logging;
 using WebRaid.Verwaltung;
+using tmp.dotnet.Logging.Extensions.Interpolation;
 
 namespace WebRaid.UI
 {
@@ -41,17 +42,17 @@ namespace WebRaid.UI
             if (string.IsNullOrEmpty(buchstabe)) return Task.CompletedTask;
             if (!OperatingSystem.IsWindows())
             {
-                logger.LogInformation("Laufwerk:Buchstabe wird nur unter Windows verwendet");
+                logger.Information($"Laufwerk:Buchstabe wird nur unter Windows verwendet");
                 return Task.CompletedTask;
             }
             if (buchstabe.Length != 1 || !char.IsAsciiLetter(buchstabe[0]))
             {
-                logger.LogWarning("Laufwerk:Buchstabe '{Buchstabe}' ist kein Laufwerksbuchstabe", buchstabe);
+                logger.Warning($"Laufwerk:Buchstabe '{buchstabe:=Buchstabe}' ist kein Laufwerksbuchstabe");
                 return Task.CompletedTask;
             }
             if (WindowsServiceHelpers.IsWindowsService())
             {
-                logger.LogInformation("Als Windows-Dienst kann WebRaid kein Laufwerk für die Anmeldesitzung verbinden; dafür einmalig 'net use {Buchstabe}: <Adresse> /persistent:yes'", buchstabe);
+                logger.Information($"Als Windows-Dienst kann WebRaid kein Laufwerk für die Anmeldesitzung verbinden; dafür einmalig 'net use {buchstabe:=Buchstabe}: <Adresse> /persistent:yes'");
                 return Task.CompletedTask;
             }
 
@@ -69,7 +70,7 @@ namespace WebRaid.UI
                                      a.StartsWith("http://localhost", StringComparison.OrdinalIgnoreCase));
             if (adresse == null)
             {
-                logger.LogWarning("Keine lokale http-Adresse gefunden, Laufwerk wird nicht verbunden");
+                logger.Warning($"Keine lokale http-Adresse gefunden, Laufwerk wird nicht verbunden");
                 return;
             }
 
@@ -92,17 +93,17 @@ namespace WebRaid.UI
                 await prozess.WaitForExitAsync().ConfigureAwait(false);
                 if (prozess.ExitCode == 0)
                 {
-                    logger.LogInformation("Laufwerk {Buchstabe}: mit {Adresse} verbunden", buchstabe, adresse);
+                    logger.Information($"Laufwerk {buchstabe:=Buchstabe}: mit {adresse:=Adresse} verbunden");
                 }
                 else
                 {
                     // z.B. Systemfehler 85: der Buchstabe ist schon belegt (oft noch von früher verbunden)
-                    logger.LogWarning("Laufwerk {Buchstabe}: nicht verbunden: {Fehler}", buchstabe, fehler.Trim());
+                    logger.Warning($"Laufwerk {buchstabe:=Buchstabe}: nicht verbunden: {fehler.Trim():=Fehler}");
                 }
             }
             catch (Exception e) when (e is System.ComponentModel.Win32Exception || e is InvalidOperationException)
             {
-                logger.LogWarning(e, "Laufwerk {Buchstabe}: nicht verbunden", buchstabe);
+                logger.Warning(e, $"Laufwerk {buchstabe:=Buchstabe}: nicht verbunden");
             }
         }
     }
