@@ -6,6 +6,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Lizenz und Hinweise zu Bibliotheken Dritter gehören in jedes Paket -->
+    <None Include="..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\WebRaid.Abstraction\WebRaid.Abstraction.csproj" />
     <ProjectReference Include="..\WebRaid.Node.GoogleDrive\WebRaid.Node.GoogleDrive.csproj" />
     <ProjectReference Include="..\WebRaid.Node.Lokal\WebRaid.Node.Lokal.csproj" />
