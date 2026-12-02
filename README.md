@@ -5,7 +5,7 @@ Nur gelegentliche, sporadische Entwicklung. (TooManyProjectsException ;-( )
 ## Idee
 Die billigen (zum Teil kostenlosen) Angebote sind naturgemäß "unzuverlässig" (im Verhältnis zu teuer bezahlten) und auch in der Kapazität begrenzt.
 
-"Früher" gabs doch mal die "**r**edundant **a**rray of **i**nexpensive **d**isks" kurz RAID (auch als "**r**edundant **a**rray of ***i**ndependent* **d**isks" bakannt ;-).  
+"Früher" gabs doch mal die "**r**edundant **a**rray of **i**nexpensive **d**isks" kurz RAID (auch als "**r**edundant **a**rray of ***i**ndependent* **d**isks" bekannt ;-).  
 Diesen Ansatz unabhängigen, billigen Speicher zusammen zu fassen, kann man auch auf Cloud-Speicher anwenden.
 
 *Einfach* die „Disks“ durch Cloud-Storage tauschen und fertig. :innocent:
@@ -19,8 +19,8 @@ So bin ich auf die Idee gekommen das Ganze Dateibasiert auf zu ziehen und als Sc
 
 ## Ziele
 - Beliebiges Programm greift auf Dateien / Ordner zu. Das Betriebssystem erfüllt diese Anfrage in dem es transparent, über WebDav und diesen Dienst auf mehrere Cloud-Speicher zugreift.
-- Wenn einige (nicht zu fiele) Cloud-Speicher nicht verfügbar sind merkt das Programm nix.
-- Cloud-Speicher können beliebig hinzugefügt werden und im Rahmen der genutzten Kapazitäten auch entfernt oder ausgetaucht werden. (Ohne nennenswerte Auswirkungen auf das verwendende Programm.)
+- Wenn einige (nicht zu viele) Cloud-Speicher nicht verfügbar sind merkt das Programm nix.
+- Cloud-Speicher können beliebig hinzugefügt werden und im Rahmen der genutzten Kapazitäten auch entfernt oder ausgetauscht werden. (Ohne nennenswerte Auswirkungen auf das verwendende Programm.)
 
 ## Entwicklung
 Benötigt das [.NET 10 SDK](https://dotnet.microsoft.com/download).  
@@ -120,29 +120,38 @@ Standardmäßig nimmt WebRaid nur Anfragen vom eigenen Rechner an. Für andere R
 - Anfragen von fremden Webseiten (`Origin` passt nicht zum Host) werden auch mit Anmeldung abgewiesen.
 
 ## Rechtliches
-Die Idee hinter RAID ist, glaube ich, eigentlich schon alt genug, dass sie als Gemeingut in der IT durch geht.
 
-Allerding gibt es laut https://patents.google.com/patent/US7334156B2/en einige Patente in die Richtung (auch die Patentzitate beachten).
+### Lizenz
+WebRaid steht unter der [PolyForm Noncommercial License 1.0.0](LICENSE): Private und andere nicht-kommerzielle Nutzung, Änderung und Weitergabe sind erlaubt.
+Wer WebRaid gewerblich nutzen möchte, meldet sich bitte über die [Issues](https://github.com/T-mp/WebRaid/issues); das entscheide ich im Einzelfall.
 
-Ob die Cloud-Speicher-Dienste diese Verwendung als „normale“ Nutzung betrachten, dulden oder verbieten ist im Einzelfall, vom Anwender, zu klären.
+WebRaid ist ein privates Hobbyprojekt ohne jede Geschäftstätigkeit: kein Verkauf, keine Spenden, kein bezahlter Support.
 
-Die Techniken welche ich verwende und nicht von mir sind (z.B. WebDav, ReedSolomon) können geschützt sein!  
-Hier ist jeder potentielle Anwender selber verantwortlich zu klären ob, diese in seinem rechtlichen Umfeld benutzt werden dürfen oder nicht!
+### Keine Gewähr
+WebRaid ist experimentell. Es wird unentgeltlich und ohne Gewähr bereitgestellt; eine Haftung besteht nur, soweit sie gesetzlich nicht ausgeschlossen werden kann.  
+**WebRaid ersetzt keine Datensicherung.** Wer Schlüsseldatei und Wiederherstellungscode verliert, verliert alle Daten. Wichtige Daten zusätzlich anderweitig sichern.
 
-Jegliche Verwendung / Nennung von Marken oder anderweitig geschützten Begriffen dient nur der Illustration, ich mache mir davon nichts zu Eigen.  
-**Alle Rechte Dritter bleiben bei diesen!**
+### Cloud-Anbieter
+Ob ein Anbieter diese Nutzung erlaubt, regeln allein dessen AGB; das prüft jeder Nutzer für seine eigenen Konten. Besonders zu beachten:
+- Mehrere kostenlose Konten beim selben Anbieter sind oft untersagt und können zur Sperrung aller Konten führen.
+- WebDAV- oder API-Zugriff ist nicht in jedem Tarif enthalten; Prüfläufe erzeugen Datenverkehr in Höhe des belegten Platzes.
+- Unbenutzte Gratis-Konten werden bei manchen Anbietern nach einiger Zeit gelöscht.
 
-Im Zweifel dient das ganze Projekt nur der Information / Schulung der lesenden Personen.
+Web.de, GMX, Nextcloud, Google Drive und OneDrive sind Marken ihrer jeweiligen Inhaber. WebRaid steht in keiner Verbindung zu diesen Anbietern.
 
-**Das Ganze wird **ohne jegliche** Gewährleistung und nur zur Information zur Verfügung gestellt.**
+### Verschlüsselung und Datenschutz
+- Dateiinhalte werden vor dem Hochladen mit ChaCha20-Poly1305 verschlüsselt, Dateinamen und Pfade per HMAC-SHA256 verschleiert und die Blöcke per Reed-Solomon auf mehrere Anbieter verteilt. Kein einzelner Anbieter kann Inhalte oder Namen lesen.
+- Sichtbar bleiben für die Anbieter: das Konto, die IP-Adresse, Zeitpunkte sowie Anzahl und ungefähre Größe der Blöcke.
+- Die Verschlüsselung wurde nicht unabhängig geprüft.
+- WebRaid sendet keine Daten an den Entwickler und enthält keine Telemetrie.
+- Für die private Nutzung im eigenen Haushalt gilt die DSGVO nicht (Art. 2 Abs. 2 lit. c). Wer WebRaid beruflich oder für Daten anderer einsetzt, muss die Anforderungen der DSGVO (z.B. Auftragsverarbeitung mit jedem Anbieter) selbst klären.
+- Wer in einem Land mit Beschränkungen für Verschlüsselungssoftware lebt, prüft selbst, ob er WebRaid nutzen darf.
 
-Sollte ein Rechteinhaber der Meinung sein das ich hier seine Rechte missachte:  
-Bitte melden, die Kosten für einen Anwalt können Sie sich sparen.  
-Das Projekt ist nur ein privates Hobby, ich verfolge keinerlei finanziellen Interessen damit.
+### Verwendete Verfahren und Bibliotheken
+Die Verfahren sind offen veröffentlicht: Reed-Solomon (eigene Implementierung), WebDAV (RFC 4918), ChaCha20-Poly1305 (RFC 8439), HKDF (RFC 5869), Argon2id (RFC 9106).  
+Mitgelieferte Bibliotheken und ihre Lizenzen stehen in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) (u.a. NWebDav, Konscious.Security.Cryptography, Microsoft.Extensions; alle MIT).
 
-Sollte Jemand Interesse an meiner Schöpfung haben:
-- Wer das Projekt privat und ohne finanzielle Interessen verwenden möchte:  
-Darf dies ohne weitere Einschränkungen gerne machen (allerdings kann ich dies nur für meinen Anteil daran zusagen)  
-Im Zweifel, gilt auch hier: Bitte melden.
-- Für alle anderen: Ich verwehre mich nicht gegen die Verwendung, aber ich behalte mir das Recht vor hier im Einzelfall zu entscheiden. (Insbesondere sind hier vom potentiellen Verwender die rechtlichen Aspekte der grundlegenden Techniken Dritter zu klären!)
+Ob einzelne Verfahren in bestimmten Ländern durch Patente berührt sind, habe ich nicht geprüft; das liegt bei der jeweiligen Nutzung in der Verantwortung des Nutzers.
 
+### Kontakt
+Wer meint, dass WebRaid seine Rechte verletzt, meldet sich bitte über die [Issues](https://github.com/T-mp/WebRaid/issues). Ich kümmere mich zügig darum.
