@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Version>0.1.0</Version>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="WebRaid.Verwaltung.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\WebRaid.Node.Lokal\WebRaid.Node.Lokal.csproj" />
+    <ProjectReference Include="..\WebRaid.Node.WebDav\WebRaid.Node.WebDav.csproj" />
+    <ProjectReference Include="..\WebRaid.WebDavServer\WebRaid.WebDavServer.csproj" />
+  </ItemGroup>
+
+</Project>

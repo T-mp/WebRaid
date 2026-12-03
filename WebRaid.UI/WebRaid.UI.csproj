@@ -19,6 +19,7 @@
     <ProjectReference Include="..\WebRaid.Node.WebDav\WebRaid.Node.WebDav.csproj" />
     <ProjectReference Include="..\WebRaid.Node.WebDe\WebRaid.Node.WebDe.csproj" />
     <ProjectReference Include="..\WebRaid.WebDavServer\WebRaid.WebDavServer.csproj" />
+    <ProjectReference Include="..\WebRaid.Verwaltung\WebRaid.Verwaltung.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -26,8 +27,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="10.0.14" />
-    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.14" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.15" />
   </ItemGroup>
 
 

@@ -6,6 +6,7 @@ using System.IO;
 using System.Threading.Tasks;
 using WebRaid.Abstraction;
 using WebRaid.Abstraction.Speicher;
+using tmp.dotnet.Logging.Extensions.Interpolation;
 
 namespace WebRaid.Node.Memory
 {
@@ -19,13 +20,13 @@ namespace WebRaid.Node.Memory
             this.logger = logger;
             Name = name["Name"];
 
-            logger.LogDebug($"New LokalNode({Name})");
+            logger.Debug($"New LokalNode({Name})");
         }
 
         public string Name { get; }
         public async Task<Stream> Get(string adresse)
         {
-            logger.LogDebug($"Get({adresse})");
+            logger.Debug($"Get({adresse})");
             Adresse.Pruefen(adresse);
             if (Speicher.ContainsKey(adresse))
             {
@@ -34,18 +35,18 @@ namespace WebRaid.Node.Memory
                 return await Task.FromResult(stream);
             }
 
-            logger.LogWarning($"'{adresse}' nicht gefunden!");
+            logger.Warning($"'{adresse}' nicht gefunden!");
             return null;
         }
 
         public async Task<bool> Write(string adresse, Stream input)
         {
-            logger.LogDebug($"Write({adresse})");
+            logger.Debug($"Write({adresse})");
             Adresse.Pruefen(adresse);
             if (input == null) throw new ArgumentNullException(nameof(input));
             if (!Speicher.ContainsKey(adresse))
             {
-                logger.LogTrace($"Write:Stream wird angelegt");
+                logger.Trace($"Write:Stream wird angelegt");
                 Speicher[adresse] = new MemoryStream();
             }
 
@@ -58,7 +59,7 @@ namespace WebRaid.Node.Memory
 
         public Task<bool> Del(string adresse)
         {
-            logger.LogDebug($"Del({adresse})");
+            logger.Debug($"Del({adresse})");
             Adresse.Pruefen(adresse);
             if (Speicher.ContainsKey(adresse))
             {
@@ -66,7 +67,7 @@ namespace WebRaid.Node.Memory
                 return Task.FromResult(true);
             }
 
-            logger.LogWarning($"'{adresse}' nicht gefunden!");
+            logger.Warning($"'{adresse}' nicht gefunden!");
             return Task.FromResult(false);
         }
     }

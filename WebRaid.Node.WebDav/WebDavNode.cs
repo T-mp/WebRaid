@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using WebRaid.Abstraction.Speicher;
+using tmp.dotnet.Logging.Extensions.Interpolation;
 
 namespace WebRaid.Node.WebDav
 {
@@ -61,7 +62,7 @@ namespace WebRaid.Node.WebDav
                 anmeldung = new AuthenticationHeaderValue("Basic", zugang);
             }
 
-            logger.LogDebug($"New WebDavNode({Name}, {basis})");
+            logger.Debug($"New WebDavNode({Name}, {basis})");
         }
 
         /// <inheritdoc />
@@ -71,7 +72,7 @@ namespace WebRaid.Node.WebDav
         /// <exception cref="HttpRequestException">Wenn der Server mit einem anderen Fehler als 404 antwortet</exception>
         public async Task<Stream> Get(string adresse)
         {
-            logger.LogDebug($"Get({adresse})");
+            logger.Debug($"Get({adresse})");
             Adresse.Pruefen(adresse);
             var antwort = await Senden(HttpMethod.Get, adresse, null, HttpCompletionOption.ResponseHeadersRead)
                 .ConfigureAwait(false);
@@ -79,14 +80,14 @@ namespace WebRaid.Node.WebDav
             if (antwort.StatusCode == HttpStatusCode.NotFound)
             {
                 antwort.Dispose();
-                logger.LogWarning($"'{adresse}' nicht gefunden!");
+                logger.Warning($"'{adresse}' nicht gefunden!");
                 return null;
             }
 
             if (!antwort.IsSuccessStatusCode)
             {
                 antwort.Dispose();
-                throw new HttpRequestException($"Knoten '{Name}': GET '{adresse}' fehlgeschlagen ({(int)antwort.StatusCode})", null, antwort.StatusCode);
+                throw new HttpRequestException($"Knoten '{Name}': GET '{adresse}' fehlgeschlagen ({(int)antwort.StatusCode:=Status})", null, antwort.StatusCode);
             }
 
             return await antwort.Content.ReadAsStreamAsync().ConfigureAwait(false);
@@ -95,7 +96,7 @@ namespace WebRaid.Node.WebDav
         /// <inheritdoc />
         public async Task<bool> Write(string adresse, Stream input)
         {
-            logger.LogDebug($"Write({adresse})");
+            logger.Debug($"Write({adresse})");
             Adresse.Pruefen(adresse);
             if (input == null) throw new ArgumentNullException(nameof(input));
 
@@ -105,7 +106,7 @@ namespace WebRaid.Node.WebDav
             {
                 if (antwort.IsSuccessStatusCode) return true;
 
-                logger.LogWarning($"Write({adresse}) fehlgeschlagen: {(int)antwort.StatusCode} {antwort.ReasonPhrase}");
+                logger.Warning($"Write({adresse}) fehlgeschlagen: {(int)antwort.StatusCode:=Status} {antwort.ReasonPhrase}");
                 return false;
             }
         }
@@ -113,7 +114,7 @@ namespace WebRaid.Node.WebDav
         /// <inheritdoc />
         public async Task<bool> Del(string adresse)
         {
-            logger.LogDebug($"Del({adresse})");
+            logger.Debug($"Del({adresse})");
             Adresse.Pruefen(adresse);
             using (var antwort = await Senden(HttpMethod.Delete, adresse, null).ConfigureAwait(false))
             {
@@ -121,11 +122,11 @@ namespace WebRaid.Node.WebDav
 
                 if (antwort.StatusCode == HttpStatusCode.NotFound)
                 {
-                    logger.LogWarning($"'{adresse}' nicht gefunden!");
+                    logger.Warning($"'{adresse}' nicht gefunden!");
                 }
                 else
                 {
-                    logger.LogWarning($"Del({adresse}) fehlgeschlagen: {(int)antwort.StatusCode} {antwort.ReasonPhrase}");
+                    logger.Warning($"Del({adresse}) fehlgeschlagen: {(int)antwort.StatusCode:=Status} {antwort.ReasonPhrase}");
                 }
                 return false;
             }
@@ -148,11 +149,11 @@ namespace WebRaid.Node.WebDav
                     // 405: Ordner gibt es schon
                     if (!antwort.IsSuccessStatusCode && antwort.StatusCode != HttpStatusCode.MethodNotAllowed)
                     {
-                        logger.LogWarning($"MKCOL({ordner}) fehlgeschlagen: {(int)antwort.StatusCode} {antwort.ReasonPhrase}");
+                        logger.Warning($"MKCOL({ordner}) fehlgeschlagen: {(int)antwort.StatusCode:=Status} {antwort.ReasonPhrase}");
                         return false;
                     }
                 }
-                logger.LogTrace($"OrdnerAnlegen: '{ordner}' vorhanden");
+                logger.Trace($"OrdnerAnlegen: '{ordner}' vorhanden");
                 vorhandeneOrdner[ordner] = true;
             }
             return true;

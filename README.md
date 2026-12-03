@@ -26,6 +26,24 @@ So bin ich auf die Idee gekommen das Ganze Dateibasiert auf zu ziehen und als Sc
 Benötigt das [.NET 10 SDK](https://dotnet.microsoft.com/download).  
 `dotnet build` und `dotnet test` im Hauptordner. Die CI baut zusätzlich lauffähige Pakete für `win-x64`, `linux-x64` und `linux-arm64` (Raspberry Pi 4 mit 64-bit Raspberry Pi OS).
 
+### Einrichten über die Verwaltung
+Der einfachste Weg: Dienst starten (`WebRaid.UI`) und im Browser `http://127.0.0.1:8765/_verwaltung/` öffnen.
+
+1. **Schlüssel anlegen**: Der Wiederherstellungscode wird genau einmal angezeigt. Ausdrucken und sicher aufbewahren. Auf einem neuen Rechner stattdessen den Code eingeben.
+2. **Konten hinzufügen**: WebDAV-Zugänge (Web.de, GMX, Nextcloud, …) oder Ordner, z.B. auf einer USB-Platte. „Testen“ schreibt, liest und löscht einen kleinen Eintrag. Konten desselben Anbieters bekommen dieselbe Ausfallgruppe.
+3. **Redundanz** einstellen (Daten- und Paritätsblöcke, Aufbewahrung, Zwischenspeicher).
+4. Optional: **Zugriff aus dem Heimnetz** mit Benutzern, **Prüflauf** und **Laufwerksbuchstabe**.
+
+Sobald Schlüssel und genug Konten da sind, ist das Laufwerk bereit; vorher antwortet es mit „nicht bereit“ und einem Hinweis auf die Verwaltung.
+
+- Die Einstellungen liegen in `%LOCALAPPDATA%\WebRaid\einstellungen.json` bzw. `~/.local/share/WebRaid/einstellungen.json`; ein anderer Ort geht über `"Einstellungen": "Pfad"` in der `appsettings.json`.
+- Passwörter der Konten stehen dort nur verschlüsselt, mit einem aus dem Hauptschlüssel abgeleiteten Schlüssel.
+- Was in der Verwaltung eingestellt ist, hat Vorrang vor der `appsettings.json`. Konten aus der `appsettings.json` lassen sich mit „In die Verwaltung übernehmen“ umziehen; danach können die Passwörter dort raus.
+- Die Verwaltung ist wie das Laufwerk geschützt: vom eigenen Rechner frei, aus dem Heimnetz nur über HTTPS mit Anmeldung. Änderungen werden nur aus der Seite selbst angenommen, nicht von fremden Webseiten.
+- Der Name `_verwaltung` im Wurzelordner des Laufwerks ist dadurch belegt.
+
+Die folgenden Abschnitte beschreiben dasselbe für die Einrichtung von Hand über die `appsettings.json`.
+
 ### WebDAV-Knoten konfigurieren
 Ein WebDAV-Knoten deckt alle Anbieter mit WebDAV-Zugang ab (z.B. Web.de, GMX, Nextcloud). Beispiel:
 
@@ -67,11 +85,9 @@ Der RAID-Knoten fasst die Knoten zusammen, verschlüsselt alles und verteilt es 
 ### Laufwerk verbinden (Windows)
 Der Dienst (`WebRaid.UI`) stellt das RAID per WebDAV unter `http://127.0.0.1:8765/` bereit, nur für den eigenen Rechner. Angenommen werden nur Anfragen an `localhost`, `127.0.0.1` oder `[::1]`; damit kann eine fremde Webseite im Browser nicht über einen umgebogenen DNS-Namen (DNS-Rebinding) auf die Dateien zugreifen.
 
-1. Knoten und `RaidNode` wie oben in der `appsettings.json` eintragen.
-2. Einmalig den Schlüssel anlegen und den angezeigten Wiederherstellungscode ausdrucken:
-   `WebRaid.UI schluessel-anlegen` (auf einem neuen Rechner stattdessen `WebRaid.UI schluessel-wiederherstellen CODE`).
-3. Dienst starten: `WebRaid.UI`
-4. Laufwerk verbinden: `net use W: http://127.0.0.1:8765/` oder im Explorer „Netzlaufwerk verbinden“.
+1. Dienst starten: `WebRaid.UI`
+2. Einrichten über `http://127.0.0.1:8765/_verwaltung/`, siehe oben. Von Hand: Knoten und `RaidNode` in der `appsettings.json` eintragen und den Schlüssel mit `WebRaid.UI schluessel-anlegen` anlegen (auf einem neuen Rechner `WebRaid.UI schluessel-wiederherstellen CODE`).
+3. Laufwerk verbinden: `net use W: http://127.0.0.1:8765/` oder im Explorer „Netzlaufwerk verbinden“.
 
 Hinweise zum Windows-WebDAV-Client (Dienst „WebClient“):
 - Er lädt standardmäßig höchstens 50 MB je Datei. Für größere Dateien in der Registry unter
@@ -98,6 +114,8 @@ Lokal liegen nur verschlüsselte Segmente im Zwischenspeicher (`CacheMB`, Standa
 
 ### Zugriff aus dem Heimnetz (z.B. Pi)
 Standardmäßig nimmt WebRaid nur Anfragen vom eigenen Rechner an. Für andere Rechner:
+
+Benutzer und Freischaltung gehen auch in der Verwaltung (Abschnitt 4); HTTPS-Adresse und Zertifikat stehen in jedem Fall in der `appsettings.json` (Schritt 2, `Kestrel`).
 
 1. Passwort-Hash erzeugen: `WebRaid.UI passwort-hash` (fragt das Passwort zweimal ab).
 2. In der Konfiguration:

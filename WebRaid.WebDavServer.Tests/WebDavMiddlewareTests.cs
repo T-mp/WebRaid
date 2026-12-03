@@ -330,9 +330,15 @@ namespace WebRaid.WebDavServer.Tests
         }
 
         [Test]
-        public void Bereinigt_EntferntZeilenumbrueche()
+        public async Task Protokoll_PfadMitZeilenumbruch_BleibtEineZeile()
         {
-            WebDavMiddleware.Bereinigt("/a\r\nGefälscht").Should().Be("/a__Gefälscht");
+            Lf.Loggs.Clear();
+
+            await client.GetAsync("/a%0D%0AGef%C3%A4lscht");
+
+            var eintraege = Lf.Loggs.Where(l => l.Name.Contains(nameof(WebDavMiddleware)) && l.Nachricht.Contains("Gefälscht")).ToList();
+            eintraege.Should().NotBeEmpty();
+            eintraege.Should().OnlyContain(l => !l.Nachricht.Split(" [")[0].Contains('\n') && !l.Nachricht.Split(" [")[0].Contains('\r'));
         }
 
         [Test]
