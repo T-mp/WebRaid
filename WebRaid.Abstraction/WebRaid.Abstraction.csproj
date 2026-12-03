@@ -10,7 +10,7 @@
     <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="10.0.15" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.15" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.15" />
-    <PackageReference Include="T-mp.dotnet.Logging.Extensions.Interpolation" Version="0.3.1-pre004" />
+    <PackageReference Include="T-mp.dotnet.Logging.Extensions.Interpolation" Version="0.4.0-pre001.41" />
   </ItemGroup>
 
   <ItemGroup>
