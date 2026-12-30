@@ -149,7 +149,7 @@ Web.de, GMX, Nextcloud, Google Drive und OneDrive sind Marken ihrer jeweiligen I
 
 ### Verwendete Verfahren und Bibliotheken
 Die Verfahren sind offen veröffentlicht: Reed-Solomon (eigene Implementierung), WebDAV (RFC 4918), ChaCha20-Poly1305 (RFC 8439), HKDF (RFC 5869), Argon2id (RFC 9106).  
-Mitgelieferte Bibliotheken und ihre Lizenzen stehen in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) (u.a. NWebDav, Konscious.Security.Cryptography, Microsoft.Extensions; alle MIT).
+Mitgelieferte Bibliotheken und ihre Lizenzen stehen in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) (Konscious.Security.Cryptography, Microsoft.Extensions; alle MIT).
 
 Ob einzelne Verfahren in bestimmten Ländern durch Patente berührt sind, habe ich nicht geprüft; das liegt bei der jeweiligen Nutzung in der Verantwortung des Nutzers.
 
