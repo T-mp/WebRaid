@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using WebRaid.Node.Raid;
+using WebRaid.Verwaltung;
 using WebRaid.WebDavServer;
 
 namespace WebRaid.UI
@@ -49,14 +49,15 @@ namespace WebRaid.UI
 
         private static int Schluessel(string befehl, string[] rest)
         {
-            var konfiguration = CreateHostBuilder(befehl == "schluessel-wiederherstellen" ? rest.Skip(1).ToArray() : rest).Build()
-                .Services.GetRequiredService<IConfiguration>()
-                .GetSection("RaidNode").Get<RaidKonfiguration>() ?? new RaidKonfiguration();
+            // Über den RaidHalter, damit auch ein in der Verwaltung eingestellter Name gilt
+            var halter = CreateHostBuilder(befehl == "schluessel-wiederherstellen" ? rest.Skip(1).ToArray() : rest).Build()
+                .Services.GetRequiredService<RaidHalter>();
+            var konfiguration = halter.RaidKonfiguration;
             try
             {
                 if (befehl == "schluessel-anlegen")
                 {
-                    var code = Schluesseldatei.Anlegen(konfiguration.SchluesselPfad, konfiguration.SchutzErstellen());
+                    var code = halter.SchluesselAnlegen();
                     Console.WriteLine($"Schlüsseldatei angelegt: {konfiguration.SchluesselPfad}");
                     Console.WriteLine();
                     Console.WriteLine("Wiederherstellungscode (ausdrucken und sicher aufbewahren, ohne ihn sind die Daten bei Verlust der Schlüsseldatei weg):");
@@ -70,7 +71,7 @@ namespace WebRaid.UI
                     Console.Error.WriteLine("Aufruf: schluessel-wiederherstellen CODE");
                     return 2;
                 }
-                Schluesseldatei.Wiederherstellen(konfiguration.SchluesselPfad, rest[0], konfiguration.SchutzErstellen());
+                halter.SchluesselWiederherstellen(rest[0]);
                 Console.WriteLine($"Schlüsseldatei wiederhergestellt: {konfiguration.SchluesselPfad}");
                 return 0;
             }
@@ -88,8 +89,7 @@ namespace WebRaid.UI
                 Console.Error.WriteLine("Nur unter Windows; auf dem Pi/Linux als systemd-Dienst einrichten (siehe README)");
                 return 2;
             }
-            var name = (CreateHostBuilder(rest).Build().Services.GetRequiredService<IConfiguration>()
-                .GetSection("RaidNode").Get<RaidKonfiguration>() ?? new RaidKonfiguration()).Name;
+            var name = CreateHostBuilder(rest).Build().Services.GetRequiredService<RaidHalter>().RaidKonfiguration.Name;
             if (befehl == "autostart-einrichten")
             {
                 Console.WriteLine($"Startet ab der nächsten Anmeldung: {Autostart.Einrichten(name)}");

@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using WebRaid.Abstraction.Speicher;
+using tmp.dotnet.Logging.Extensions.Interpolation;
 
 namespace WebRaid.Node.Raid
 {
@@ -151,7 +152,7 @@ namespace WebRaid.Node.Raid
             sperrSchluessel = HKDF.DeriveKey(HashAlgorithmName.SHA256, haupt.ToArray(), 32, Array.Empty<byte>(), Encoding.UTF8.GetBytes("WebRaid/Sperre"));
             pruefWert = HKDF.DeriveKey(HashAlgorithmName.SHA256, haupt.ToArray(), 32, Array.Empty<byte>(), Encoding.UTF8.GetBytes("WebRaid/Pruefwert"));
 
-            logger.LogDebug($"New RaidNode({Name}, k={datenCode.DatenBloecke}, m={datenCode.ParitaetsBloecke}, Knoten={string.Join(",", knotenNachName.Keys)}, Ausfallgruppen={gruppen.Count})");
+            logger.Debug($"New RaidNode({Name}, k={datenCode.DatenBloecke}, m={datenCode.ParitaetsBloecke}, Knoten={string.Join(",", knotenNachName.Keys):=Knoten}, Ausfallgruppen={gruppen.Count})");
         }
 
         private void PruefeRedundanz(int datenBloecke, int paritaetsBloecke, string parameter)
@@ -182,14 +183,14 @@ namespace WebRaid.Node.Raid
         /// <exception cref="InvalidDataException">Wenn die Daten nicht entschlüsselt werden können (falscher Schlüssel oder Manipulation)</exception>
         public async Task<Stream> Get(string adresse)
         {
-            logger.LogDebug($"Get({adresse})");
+            logger.Debug($"Get({adresse})");
             Adresse.Pruefen(adresse);
             await SchluesselPruefen(false).ConfigureAwait(false);
 
             var manifest = await ManifestLaden(adresse).ConfigureAwait(false);
             if (manifest == null)
             {
-                logger.LogWarning($"'{adresse}' nicht gefunden!");
+                logger.Warning($"'{adresse}' nicht gefunden!");
                 return null;
             }
             return await Entschluesseln(adresse, manifest).ConfigureAwait(false);
@@ -216,7 +217,7 @@ namespace WebRaid.Node.Raid
         /// <exception cref="InvalidDataException">Beim Lesen, wenn ein Segment nicht entschlüsselt werden kann</exception>
         public async Task<Stream> Oeffnen(string adresse)
         {
-            logger.LogDebug($"Oeffnen({adresse})");
+            logger.Debug($"Oeffnen({adresse})");
             Adresse.Pruefen(adresse);
             await SchluesselPruefen(false).ConfigureAwait(false);
             var manifest = await ManifestLaden(adresse).ConfigureAwait(false);
@@ -247,7 +248,7 @@ namespace WebRaid.Node.Raid
                 if (ausCache)
                 {
                     // Beschädigter Cache-Eintrag: vergessen und von den Knoten holen
-                    logger.LogWarning($"'{adresse}': Segment {s} im Cache beschädigt");
+                    logger.Warning($"'{adresse}': Segment {s} im Cache beschädigt");
                     cache.Vergessen(schluessel);
                     return await SegmentKlartext(adresse, manifest, code, s).ConfigureAwait(false);
                 }
@@ -279,7 +280,7 @@ namespace WebRaid.Node.Raid
         /// <exception cref="InvalidDataException">Wenn der Hauptschlüssel nicht zu diesem RAID passt</exception>
         public async Task<bool> Write(string adresse, Stream input, int datenBloecke, int paritaetsBloecke)
         {
-            logger.LogDebug($"Write({adresse}, k={datenBloecke}, m={paritaetsBloecke})");
+            logger.Debug($"Write({adresse}, k={datenBloecke}, m={paritaetsBloecke})");
             Adresse.Pruefen(adresse);
             if (input == null) throw new ArgumentNullException(nameof(input));
             var code = datenBloecke == datenCode.DatenBloecke && paritaetsBloecke == datenCode.ParitaetsBloecke
@@ -310,7 +311,7 @@ namespace WebRaid.Node.Raid
             }
             catch (Exception e) when (e is InvalidDataException || e is IOException)
             {
-                logger.LogWarning(e, $"Write({adresse}): Vorherige Version nicht lesbar, sie wird ersetzt");
+                logger.Warning(e, $"Write({adresse}): Vorherige Version nicht lesbar, sie wird ersetzt");
                 alt = null;
             }
 
@@ -347,13 +348,13 @@ namespace WebRaid.Node.Raid
                     var geschrieben = segment.Bloecke.Count(b => b != null);
                     if (geschrieben < code.DatenBloecke)
                     {
-                        logger.LogWarning($"Write({adresse}): Segment {s} nur auf {geschrieben} von mindestens {code.DatenBloecke} Knoten geschrieben");
+                        logger.Warning($"Write({adresse}): Segment {s} nur auf {geschrieben} von mindestens {code.DatenBloecke} Knoten geschrieben");
                         await BloeckeLoeschen(manifest).ConfigureAwait(false);
                         return false;
                     }
                     if (geschrieben < code.Bloecke)
                     {
-                        logger.LogWarning($"Write({adresse}): Segment {s} nur auf {geschrieben} von {code.Bloecke} Knoten, Redundanz eingeschränkt");
+                        logger.Warning($"Write({adresse}): Segment {s} nur auf {geschrieben} von {code.Bloecke} Knoten, Redundanz eingeschränkt");
                     }
 
                     gelesen = await Fuellen(input, puffer).ConfigureAwait(false);
@@ -397,7 +398,7 @@ namespace WebRaid.Node.Raid
         /// <param name="aufbewahren"><see langword="false"/>: endgültig, ohne die <see cref="Aufbewahrung"/> abzuwarten</param>
         public async Task<bool> Del(string adresse, bool aufbewahren)
         {
-            logger.LogDebug($"Del({adresse}, aufbewahren={aufbewahren})");
+            logger.Debug($"Del({adresse}, aufbewahren={aufbewahren})");
             Adresse.Pruefen(adresse);
 
             await schreibSperre.WaitAsync().ConfigureAwait(false);
@@ -407,7 +408,7 @@ namespace WebRaid.Node.Raid
                 var manifest = await ManifestLaden(adresse).ConfigureAwait(false);
                 if (manifest == null)
                 {
-                    logger.LogWarning($"'{adresse}' nicht gefunden!");
+                    logger.Warning($"'{adresse}' nicht gefunden!");
                     return false;
                 }
 
@@ -481,7 +482,7 @@ namespace WebRaid.Node.Raid
         /// <returns>Den Inhalt, oder <see langword="null"/>, wenn es diese Version nicht (mehr) gibt</returns>
         public async Task<Stream> Get(string adresse, long version)
         {
-            logger.LogDebug($"Get({adresse}, Version {version})");
+            logger.Debug($"Get({adresse}, Version {version})");
             Adresse.Pruefen(adresse);
             await SchluesselPruefen(false).ConfigureAwait(false);
             var manifest = (await ManifestLadenMitGrabstein(adresse).ConfigureAwait(false)).Manifest;
@@ -525,7 +526,7 @@ namespace WebRaid.Node.Raid
         /// <exception cref="IOException">Wenn eine andere Instanz das RAID gerade beschreibt</exception>
         public async Task<PruefErgebnis> Pruefen(string adresse, bool reparieren = true)
         {
-            logger.LogDebug($"Pruefen({adresse}, reparieren={reparieren})");
+            logger.Debug($"Pruefen({adresse}, reparieren={reparieren})");
             Adresse.Pruefen(adresse);
 
             await schreibSperre.WaitAsync().ConfigureAwait(false);
@@ -619,7 +620,7 @@ namespace WebRaid.Node.Raid
             if (anzahl == code.Bloecke) return false;
             if (anzahl < code.DatenBloecke)
             {
-                logger.LogError($"Version {manifest.Version}, Segment {s}: nur {anzahl} von mindestens {code.DatenBloecke} Blöcken lesbar, nicht mehr zu retten");
+                logger.Error($"Version {manifest.Version}, Segment {s}: nur {anzahl} von mindestens {code.DatenBloecke} Blöcken lesbar, nicht mehr zu retten");
                 ergebnis.VerloreneSegmente++;
                 return false;
             }
@@ -702,7 +703,7 @@ namespace WebRaid.Node.Raid
                 if (daten == null) return;
                 if (daten.Length != blockLaenge || !SHA256.HashData(daten).AsSpan().SequenceEqual(block.Hash))
                 {
-                    logger.LogWarning($"Segment {s}, Block {j} auf {quelle.Name} ist beschädigt");
+                    logger.Warning($"Segment {s}, Block {j} auf {quelle.Name} ist beschädigt");
                     return;
                 }
                 bloecke[j] = daten;
@@ -716,7 +717,7 @@ namespace WebRaid.Node.Raid
             }
             if (anzahl < code.Bloecke)
             {
-                logger.LogWarning($"Segment {s}: {code.Bloecke - anzahl} Block/Blöcke fehlen, werden rekonstruiert");
+                logger.Warning($"Segment {s}: {code.Bloecke - anzahl} Block/Blöcke fehlen, werden rekonstruiert");
             }
             if (vorhanden.Take(code.DatenBloecke).Any(v => !v)) code.Wiederherstellen(bloecke, vorhanden, nurDaten: true);
 
@@ -802,12 +803,12 @@ namespace WebRaid.Node.Raid
             var geschrieben = ergebnisse.Count(e => e);
             if (geschrieben < metaCode.DatenBloecke)
             {
-                logger.LogWarning($"Write({adresse}): Manifest nur auf {geschrieben} Knoten geschrieben");
+                logger.Warning($"Write({adresse}): Manifest nur auf {geschrieben} Knoten geschrieben");
                 return false;
             }
             if (geschrieben < metaCode.Bloecke)
             {
-                logger.LogWarning($"Write({adresse}): Manifest nur auf {geschrieben} von {metaCode.Bloecke} Knoten");
+                logger.Warning($"Write({adresse}): Manifest nur auf {geschrieben} von {metaCode.Bloecke} Knoten");
             }
             return true;
         }
@@ -861,7 +862,7 @@ namespace WebRaid.Node.Raid
             {
                 if (bekannt.Geloescht && !neuestes.Geloescht && neuestes.Version <= bekannt.Version)
                 {
-                    logger.LogWarning($"'{adresse}' wurde gelöscht, ein Knoten liefert noch Version {neuestes.Version}");
+                    logger.Warning($"'{adresse}' wurde gelöscht, ein Knoten liefert noch Version {neuestes.Version}");
                     return (null, false);
                 }
                 if (neuestes.Version < bekannt.Version)
@@ -956,7 +957,7 @@ namespace WebRaid.Node.Raid
             }
             if (fremd > 0)
             {
-                logger.LogWarning($"{fremd} Knoten von '{Name}' tragen einen fremden Prüfwert und gehören vielleicht zu einem anderen RAID");
+                logger.Warning($"{fremd} Knoten von '{Name}' tragen einen fremden Prüfwert und gehören vielleicht zu einem anderen RAID");
             }
 
             if (!schreibend)
@@ -1081,7 +1082,7 @@ namespace WebRaid.Node.Raid
             }
             catch (Exception e) when (e is not ArgumentException)
             {
-                logger.LogWarning(e, $"Get({adresse}) auf {quelle.Name} fehlgeschlagen");
+                logger.Warning(e, $"Get({adresse}) auf {quelle.Name} fehlgeschlagen");
                 return null;
             }
         }
@@ -1095,7 +1096,7 @@ namespace WebRaid.Node.Raid
             }
             catch (Exception e) when (e is not ArgumentException)
             {
-                logger.LogWarning(e, $"{beschreibung} fehlgeschlagen");
+                logger.Warning(e, $"{beschreibung} fehlgeschlagen");
                 return false;
             }
         }

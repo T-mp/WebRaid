@@ -1,4 +1,5 @@
 ﻿using Microsoft.Extensions.Logging;
+using tmp.dotnet.Logging.Extensions.Interpolation;
 
 namespace WebRaid.VDS
 {
@@ -7,7 +8,7 @@ namespace WebRaid.VDS
         internal static ILogger Logger = null;
         public static bool EqualsWildcardRegular(this string text, string wildcardString, bool ignoreCase)
         {
-            Logger?.LogTrace($"{nameof(EqualsWildcardRegular)}({text}, {wildcardString}, {ignoreCase})");
+            Logger?.Trace($"{nameof(EqualsWildcardRegular):=Methode}({text}, {wildcardString}, {ignoreCase})");
             if (ignoreCase)
             {
                 wildcardString = wildcardString.ToLower();
@@ -19,7 +20,7 @@ namespace WebRaid.VDS
 
         public static bool EqualsWildcard(this string text, string wildcardString, bool ignoreCase)
         {
-            Logger?.LogTrace($"{nameof(EqualsWildcard)}({text}, {wildcardString}, {ignoreCase})");
+            Logger?.Trace($"{nameof(EqualsWildcard):=Methode}({text}, {wildcardString}, {ignoreCase})");
             return ignoreCase
                 ? text.ToLower().EqualsWildcard(wildcardString.ToLower())
                 : text.EqualsWildcard(wildcardString);
@@ -33,13 +34,13 @@ namespace WebRaid.VDS
             if (text.Length < wildcardString.Length)
             {
                 //Text zu kurz
-                Logger?.LogTrace("Text zu kurz");
+                Logger?.Trace($"Text zu kurz");
                 return false;
             }
 
             if (!wildcardString.Contains("*"))
             {
-                Logger?.LogTrace("kein *");
+                Logger?.Trace($"kein *");
                 if (text.Length != wildcardString.Length)
                 {
                     //Kein "*" => text muss gleich lang sein wie wildcardString
@@ -48,7 +49,7 @@ namespace WebRaid.VDS
 
                 if (!wildcardString.Contains("?"))
                 {
-                    Logger?.LogTrace("kein * und kein ?");
+                    Logger?.Trace($"kein * und kein ?");
                     return text == wildcardString;
                 }
 
@@ -58,7 +59,7 @@ namespace WebRaid.VDS
                 {
                     if (word[wi] != filter[wi] && filter[wi] != '?')
                     {
-                        Logger?.LogTrace($"'{word[wi]}' != '{filter[wi]}' != '?' ");
+                        Logger?.Trace($"'{word[wi]:=Wortzeichen}' != '{filter[wi]:=Filterzeichen}' != '?' ");
                         return false;
                     }
                 }
@@ -74,29 +75,29 @@ namespace WebRaid.VDS
             {
                 if (filter[fi] != word[wi] && filter[fi] != '?' && filter[fi] != '*' && !istWild)
                 {
-                    Logger?.LogTrace($"'{word[wi]}' != '{filter[wi]}' != '?' & !='*' && !istWild");
+                    Logger?.Trace($"'{word[wi]:=Wortzeichen}' != '{filter[wi]:=Filterzeichen}' != '?' & !='*' && !istWild");
                     return false;
                 }
 
                 if (istWild && filter.Length - fi > word.Length - wi)
                 {
-                    Logger?.LogTrace($"istWild Restlänge {word.Length - wi} < Pflichtzeichen {filter.Length - fi}");
+                    Logger?.Trace($"istWild Restlänge {word.Length - wi} < Pflichtzeichen {filter.Length - fi}");
                     return false;
                 }
 
                 if (istWild && filter[fi] == word[wi])
                 {
-                    Logger?.LogTrace($"istWild Ende {wi}/{fi}");
+                    Logger?.Trace($"istWild Ende {wi}/{fi}");
                     istWild = false;
                 }
                 else if (filter[fi] == '*')
                 {
-                    Logger?.LogTrace($"istWild Start {wi}/{fi}");
+                    Logger?.Trace($"istWild Start {wi}/{fi}");
                     istWild = true;
                     fi++;
                     if (filter.Length - fi <= 0)
                     {//abkürzung wenn letztes wildcardZeichen "*"
-                        Logger?.LogTrace($"letztes wildcardZeichen ist '*'");
+                        Logger?.Trace($"letztes wildcardZeichen ist '*'");
                         return true;
                     }
                 }
@@ -108,7 +109,7 @@ namespace WebRaid.VDS
                 wi++;
             }
 
-            Logger?.LogTrace($"{nameof(EqualsWildcard)}=>{istWild},{wi},{fi}");
+            Logger?.Trace($"{nameof(EqualsWildcard):=Methode}=>{istWild},{wi},{fi}");
             return wi >= word.Length;
         }
     }

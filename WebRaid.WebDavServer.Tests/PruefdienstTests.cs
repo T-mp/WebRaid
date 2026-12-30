@@ -54,7 +54,7 @@ namespace WebRaid.WebDavServer.Tests
             var datei = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "letzte-pruefung");
             try
             {
-                var dienst = new Pruefdienst(fs, new PruefOptionen { ZustandsDatei = datei }, Lf.Logger<Pruefdienst>());
+                var dienst = new Pruefdienst(new FesteDateisystemQuelle(fs), new PruefOptionen { ZustandsDatei = datei }, Lf.Logger<Pruefdienst>());
 
                 var ergebnis = await dienst.EinmalPruefen();
 

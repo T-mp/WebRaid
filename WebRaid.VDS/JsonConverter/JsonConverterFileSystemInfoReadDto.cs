@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using WebRaid.Abstraction.VDS;
+using tmp.dotnet.Logging.Extensions.Interpolation;
 
 namespace WebRaid.VDS.JsonConverter
 {
@@ -14,7 +15,7 @@ namespace WebRaid.VDS.JsonConverter
 
         public override FileSystemInfoReadDto Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
-            Logger?.LogTrace($"FileSystemInfoReadDto()");
+            Logger?.Trace($"FileSystemInfoReadDto()");
             if (reader.TokenType != JsonTokenType.StartObject)
             {
                 throw new JsonException();
@@ -25,11 +26,11 @@ namespace WebRaid.VDS.JsonConverter
             switch (type)
             {
                 case "DirectoryInfo":
-                    Logger?.LogTrace($"DirectoryInfo()");
+                    Logger?.Trace($"DirectoryInfo()");
                     result = new DirectoryInfoReadDto();
                     break;
                 case "FileInfo":
-                    Logger?.LogTrace($"FileInfo()");
+                    Logger?.Trace($"FileInfo()");
                     result = new FileInfoReadDto();
                     break;
                 default:
@@ -126,7 +127,7 @@ namespace WebRaid.VDS.JsonConverter
             }
 
             var wert = reader.GetString();
-            Logger?.LogTrace($"GetString({name})=>'{wert}'");
+            Logger?.Trace($"GetString({name})=>'{wert}'");
             reader.Read();
             return wert;
         }        
@@ -140,7 +141,7 @@ namespace WebRaid.VDS.JsonConverter
             }
 
             var wert = reader.GetUInt64();
-            Logger?.LogTrace($"GetULong({name})=>'{wert}'");
+            Logger?.Trace($"GetULong({name})=>'{wert}'");
             reader.Read();
             return wert;
         }        
@@ -148,13 +149,13 @@ namespace WebRaid.VDS.JsonConverter
         {
             if (reader.TokenType != JsonTokenType.PropertyName)
             {
-                Logger?.LogTrace($"AssertPropertyName({name}):TokenType '{reader.TokenType}' != PropertyName");
+                Logger?.Trace($"AssertPropertyName({name}):TokenType '{reader.TokenType}' != PropertyName");
                 throw new JsonException();
             }
 
             if (reader.GetString() != name)
             {
-                Logger?.LogTrace($"AssertPropertyName({name}) != '{reader.GetString()}'");
+                Logger?.Trace($"AssertPropertyName({name}) != '{reader.GetString():=Wert}'");
                 throw new JsonException();
             }
             reader.Read();

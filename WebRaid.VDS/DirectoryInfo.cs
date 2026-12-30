@@ -10,6 +10,7 @@ using WebRaid.Abstraction.VDS;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using WebRaid.VDS.JsonConverter;
+using tmp.dotnet.Logging.Extensions.Interpolation;
 
 namespace WebRaid.VDS
 {
@@ -39,14 +40,14 @@ namespace WebRaid.VDS
             FullName = fullName;
 
             Adresse = this.adressenGenerator.GetNew();
-            logger.LogTrace($"New DirectoryInfo({fullName})[{Adresse}]");
+            logger.Trace($"New DirectoryInfo({fullName})[{Adresse}]");
 
             Save();
         }
 
         private void Save()
         {
-            logger.LogTrace($"Save()[{Adresse}:{FullName}]");
+            logger.Trace($"Save()[{Adresse}:{FullName}]");
             var stream = new MemoryStream();
             var writer = new StreamWriter(stream, Encoding.UTF8);
 
@@ -62,7 +63,7 @@ namespace WebRaid.VDS
 
         public static DirectoryInfo GetRoot(INode persistenz, string name, IFileAdressenGenerator adressenGenerator, ILogger<DirectoryInfo> logger)
         {
-            logger.LogTrace($"GetRoot({name})");
+            logger.Trace($"GetRoot({name})");
             if (string.IsNullOrWhiteSpace(name)) throw new ArgumentNullException(nameof(name));
             if (!name.StartsWith(Pfad.DirectorySeparatorString)) throw new ArgumentOutOfRangeException(nameof(name), "Der Pfad muss bis zum Root gehen!");
 
@@ -106,7 +107,7 @@ namespace WebRaid.VDS
                         }
                 );
             Properties = readDto.Properties;
-            logger.LogTrace($"New DirectoryInfo({adresse})[{FullName}]");
+            logger.Trace($"New DirectoryInfo({adresse})[{FullName}]");
         }
 
         /// <inheritdoc />
@@ -119,7 +120,7 @@ namespace WebRaid.VDS
         /// <inheritdoc />
         public void Delete(bool recursive)
         {
-            logger.LogTrace($"Delete({recursive})[{Adresse}:{FullName}]");
+            logger.Trace($"Delete({recursive})[{Adresse}:{FullName}]");
             //TODO: Übergeordnetem Ordner bescheid sagen! ;-)
 
             if (!recursive && Inhalt.Any()) throw new InvalidOperationException("Der Ordner ist nicht leer!");
@@ -143,7 +144,7 @@ namespace WebRaid.VDS
         /// <inheritdoc />
         public IDirectoryInfo CreateSubdirectory(string path)
         {
-            logger.LogTrace($"CreateSubdirectory({path})");
+            logger.Trace($"CreateSubdirectory({path})");
             if (path.Contains(Pfad.DirectorySeparatorChar))
             {
                 var namenTeile = path.Split(Pfad.DirectorySeparatorChar);
@@ -167,7 +168,7 @@ namespace WebRaid.VDS
         /// <inheritdoc />
         public IEnumerable<IFileInfo> GetFiles(string searchPattern = "*", SearchOption searchOption = SearchOption.TopDirectoryOnly)
         {
-            logger.LogTrace($"GetFiles({searchPattern}, {searchOption})");
+            logger.Trace($"GetFiles({searchPattern}, {searchOption})");
             var files = Inhalt.Select(pair => pair.Value)
                 .Cast<IFileInfo>()
                 .Where(d =>
@@ -190,7 +191,7 @@ namespace WebRaid.VDS
         /// <inheritdoc />
         public IEnumerable<IFileSystemInfo> GetFileSystemInfos(string searchPattern = "*", SearchOption searchOption = SearchOption.TopDirectoryOnly)
         {
-            logger.LogTrace($"GetFileSystemInfos({searchPattern}, {searchOption})");
+            logger.Trace($"GetFileSystemInfos({searchPattern}, {searchOption})");
             var infos = Inhalt.Select(pair => pair.Value)
                 .Where(d =>
                     d.FullName.EqualsWildcard(searchPattern)
@@ -212,7 +213,7 @@ namespace WebRaid.VDS
         /// <inheritdoc />
         public IEnumerable<IDirectoryInfo> GetDirectories(string searchPattern = "*", SearchOption searchOption = SearchOption.TopDirectoryOnly)
         {
-            logger.LogTrace($"GetDirectories({searchPattern}, {searchOption})");
+            logger.Trace($"GetDirectories({searchPattern}, {searchOption})");
             var dirs = Inhalt.Select(pair => pair.Value).Cast<IDirectoryInfo>()
                 .Where(d =>
                     d.FullName.EqualsWildcard(searchPattern)
